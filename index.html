@@ -9,7 +9,8 @@
 <meta name="theme-color" content="#ffffff">
 <title>Amigo-MRP — ระบบจัดการทรัพยากร ERP</title>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" onerror="this.onerror=function(){this.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js'};this.src='https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js'"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <!-- Firebase SDK (loaded statically to avoid cross-origin Script error) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -14846,7 +14847,7 @@ function printPO(id){
 function exportProcCSV(){
   var rows=[['PO No.','Date','Vendor','PR Refs','Items','Total','Status']];
   POs.forEach(function(po){rows.push([po.no,po.date,po.vendorName||'',( po.prRefs||[]).join(';'),po.items.length,(po.total||0).toFixed(2),po.status]);});
-  var ct='\\uFEFF'+rows.map(function(r){return r.map(function(v){var s=String(v);return s.includes(',')?'"'+s+'"':s;}).join(',');}).join('\\r\\n');
+  var ct='\uFEFF'+rows.map(function(r){return r.map(function(v){var s=String(v);return s.includes(',')?'"'+s+'"':s;}).join(',');}).join('\r\n');
   var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ct],{type:'text/csv;charset=utf-8'}));
   a.download='PO_'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();
   showToast('Export PO เรียบร้อย','success');
@@ -22978,6 +22979,9 @@ window.importMasterCSV = function(){
 // BARCODE / QR CODE SYSTEM
 // ═══════════════════════════════════════════════════════════════
 var _bcSelected = []; // array of item codes
+// Bridge: expose getter so external code can read the closure variable
+window._getBcSelected = function(){ return _bcSelected; };
+window._syncBcSelected = function(arr){ _bcSelected = arr; };
 
 function initBarcodeTab(){
   // Populate shelf dropdown
@@ -25602,188 +25606,105 @@ console.log('\u2705 MEGA-PATCH v8 loaded');
 
 
 // ╔══════════════════════════════════════════════════════════════════════╗
-// ║  FINAL-PATCH v10 — Complete system overhaul                        ║
-// ║  1. Full responsive (iOS/Android/Desktop)                          ║
-// ║  2. Goods Receipt from PO with qty validation                      ║
-// ║  3. Barcode/QR Google Charts API + checkbox fix + grid layout      ║
-// ║  4. Vendor Portal complete                                         ║
-// ║  5. Packing & Label system                                         ║
+// ║  FINAL-PATCH v11 — Camera Scan + Barcode/QR + ERP Complete         ║
 // ╚══════════════════════════════════════════════════════════════════════╝
 
-// ─── 1. RESPONSIVE CSS ─────────────────────────────────────────
-(function injectResponsiveCSS(){
-  if(document.getElementById('v10css')) return;
-  var s=document.createElement('style');s.id='v10css';
-  s.textContent=[
-    '@supports(padding:env(safe-area-inset-top)){',
-    '  .topbar{padding-top:env(safe-area-inset-top)!important}',
-    '  .sidebar{padding-top:env(safe-area-inset-top)!important;padding-bottom:env(safe-area-inset-bottom)!important}',
-    '}',
-    'html{-webkit-text-size-adjust:100%}',
-    '*{-webkit-tap-highlight-color:transparent}',
-    'input,select,textarea,button{-webkit-appearance:none;-moz-appearance:none;font-family:inherit;font-size:inherit}',
-    '@media(pointer:coarse){',
-    '  .btn,.nav-item,.tab,.sap-tile{min-height:44px!important}',
-    '  input[type=checkbox],input[type=radio]{min-width:20px!important;min-height:20px!important}',
-    '  .data-table td,.data-table th{padding:10px 8px!important}',
-    '  select{min-height:44px!important}',
-    '}',
-    '@media(max-width:768px){',
-    '  .sidebar{position:fixed!important;left:-280px;top:0;bottom:0;width:270px;z-index:1000;transition:left .25s ease;box-shadow:4px 0 20px rgba(0,0,0,.3)}',
-    '  .sidebar.open{left:0!important}',
-    '  .mobile-overlay.show{display:block!important;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:999}',
-    '  .mobile-menu-btn{display:flex!important}',
-    '  .main{width:100%!important;margin-left:0!important}',
-    '  .content{padding:10px!important}',
-    '  .topbar{padding:0 10px!important;height:48px!important}',
-    '  .page-title{font-size:14px!important}',
-    '  .kpi-grid{grid-template-columns:repeat(2,1fr)!important;gap:8px!important}',
-    '  .kpi-value{font-size:18px!important}',
-    '  .charts-row{grid-template-columns:1fr!important}',
-    '  .form-grid{grid-template-columns:1fr!important}',
-    '  .form-group.full{grid-column:span 1!important}',
-    '  .modal-overlay{align-items:flex-end!important;padding:0!important}',
-    '  .modal,.modal.modal-lg,.modal.modal-sm{width:100vw!important;max-width:100vw!important;border-radius:16px 16px 0 0!important;max-height:92vh!important}',
-    '  .sap-menu-tiles{grid-template-columns:repeat(3,1fr)!important;gap:6px!important}',
-    '  .sap-tile{padding:8px 6px!important}',
-    '  .tabs{overflow-x:auto!important;-webkit-overflow-scrolling:touch!important;flex-wrap:nowrap!important;gap:0!important}',
-    '  .tab{white-space:nowrap!important;flex-shrink:0!important;padding:8px 12px!important}',
-    '  .table-header{flex-direction:column!important;gap:8px!important}',
-    '  #masterTabBarcode>div{grid-template-columns:1fr!important}',
-    '  div[style*="grid-template-columns:320px"]{grid-template-columns:1fr!important}',
-    '}',
-    '@media(max-width:480px){',
-    '  .kpi-grid{grid-template-columns:1fr!important}',
-    '  .sap-menu-tiles{grid-template-columns:repeat(2,1fr)!important}',
-    '  .topbar-date{display:none!important}',
-    '}',
-    '/* Checkbox visibility fix */',
-    '#bcShowCode,#bcShowName,#bcShowShelf,#bcShowGroup,#bcShowUnit,#bcShowVendor{',
-    '  width:18px!important;height:18px!important;cursor:pointer!important;accent-color:var(--accent);',
-    '  -webkit-appearance:checkbox!important;-moz-appearance:checkbox!important;appearance:checkbox!important',
-    '}',
-    '/* Grid column button active state */',
-    '.bc-grid-btn.active{background:var(--accent)!important;color:#fff!important}',
-    '/* GR table styling */',
-    '.gr-input{width:75px;padding:6px;text-align:right;border:1px solid var(--border2);border-radius:4px;background:var(--bg4);color:var(--text)}',
-    '.gr-input:disabled{opacity:.4;background:var(--bg3)}',
-    '.gr-input:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 2px rgba(59,130,246,.15)}'
-  ].join('\n');
-  document.head.appendChild(s);
+// ═══ 1. SCAN BEEP SOUND — AudioContext Web Audio API ═══════════
+(function(){
+  var _actx=null;
+  window.scPlayBeep=function(freq,dur,type,vol){
+    try{
+      if(!_actx) _actx=new(window.AudioContext||window.webkitAudioContext)();
+      if(_actx.state==='suspended') _actx.resume();
+      var osc=_actx.createOscillator();
+      var gain=_actx.createGain();
+      osc.type=type||'sine';
+      osc.frequency.value=freq||880;
+      gain.gain.value=vol||0.3;
+      osc.connect(gain);gain.connect(_actx.destination);
+      osc.start();osc.stop(_actx.currentTime+(dur||0.1));
+    }catch(e){}
+  };
+  window.scBeepSuccess=function(){
+    scPlayBeep(1047,0.08,'sine',0.3);
+    setTimeout(function(){scPlayBeep(1319,0.12,'sine',0.2);},90);
+  };
+  window.scBeepError=function(){
+    scPlayBeep(200,0.2,'square',0.2);
+  };
+  // Also add vibrate for mobile
+  window.scVibrate=function(){try{if(navigator.vibrate)navigator.vibrate(100);}catch(e){}};
 })();
 
-// Mobile menu auto-close on nav click
-document.addEventListener('click',function(e){
-  if(e.target.closest&&e.target.closest('.nav-item')&&window.innerWidth<=768){
-    var sb=document.getElementById('sidebar');var ov=document.getElementById('mobileOverlay');
-    if(sb)sb.classList.remove('open');if(ov)ov.classList.remove('show');
-  }
-});
-
-// ─── 2. GOODS RECEIPT FROM PO ──────────────────────────────────
-window.openGoodsReceipt = function(){
-  var pos=(window.PRs||[]).filter(function(p){
-    return p.status==='approved'||p.status==='ordered';
-  });
-  if(!pos.length){showToast('ไม่มี PO ที่อนุมัติแล้ว','');return;}
-
-  var html='<div style="font-size:11px;color:var(--text3);margin-bottom:10px;padding:8px;background:var(--bg4);border-radius:6px">'+
-    '⚠️ ระบบรับสินค้าจาก PO เท่านั้น — จำนวนรับต้อง <b>ไม่เกิน</b> จำนวนที่สั่งซื้อ</div>';
-  html+='<div style="max-height:55vh;overflow-y:auto">';
-
-  pos.forEach(function(po){
-    var rcv=po.receivedQty||{};
-    html+='<div style="background:var(--bg4);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px">';
-    html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">';
-    html+='<div><span style="font-weight:700;color:var(--accent)">'+po.no+'</span> <span style="font-size:11px;color:var(--text3)">'+po.date+'</span></div>';
-    html+='<button class="btn btn-primary btn-sm" onclick="processGR(\''+po.no+'\')">📥 รับสินค้า PO นี้</button></div>';
-    html+='<div style="overflow-x:auto"><table class="data-table" style="font-size:11px"><thead><tr>';
-    html+='<th>รหัส</th><th>รายการ</th><th class="num">สั่ง</th><th class="num">รับแล้ว</th><th class="num">คงเหลือ</th><th>รับครั้งนี้</th>';
-    html+='</tr></thead><tbody>';
-    (po.items||[]).forEach(function(it,idx){
-      var done=rcv[it.code]||0;
-      var remain=(it.qty||0)-done;
-      html+='<tr><td class="code">'+it.code+'</td><td>'+( it.name||'').substring(0,30)+'</td>';
-      html+='<td class="num">'+(it.qty||0)+'</td>';
-      html+='<td class="num" style="color:var(--accent3)">'+done+'</td>';
-      html+='<td class="num" style="color:'+(remain>0?'var(--warn)':'var(--accent3)')+'">'+remain+'</td>';
-      html+='<td><input type="number" class="gr-input" id="gr_'+po.no.replace(/\W/g,'')+'_'+idx+'" value="'+(remain>0?remain:0)+'" min="0" max="'+remain+'"'+(remain<=0?' disabled':'')+' onchange="var mx='+remain+';if(parseInt(this.value)>mx){this.value=mx;showToast(\'ไม่เกิน \'+mx,\'error\')}if(parseInt(this.value)<0)this.value=0"></td></tr>';
-    });
-    html+='</tbody></table></div></div>';
-  });
-  html+='</div>';
-
-  var ov=document.createElement('div');ov.className='modal-overlay';ov.onclick=function(e){if(e.target===ov)ov.remove();};
-  ov.innerHTML='<div class="modal modal-lg"><div class="modal-head"><h3>📥 รับสินค้าจาก PO (Goods Receipt)</h3><button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">✕</button></div><div class="modal-body">'+html+'</div></div>';
-  document.body.appendChild(ov);
-};
-
-window.processGR = function(poNo){
-  var po=(window.PRs||[]).find(function(p){return p.no===poNo;});
-  if(!po){showToast('ไม่พบ PO','error');return;}
-  if(!po.receivedQty) po.receivedQty={};
-  var items=po.items||[], total=0, received=0;
-
-  items.forEach(function(it,idx){
-    var el=document.getElementById('gr_'+poNo.replace(/\W/g,'')+'_'+idx);
-    if(!el)return;
-    var qty=parseInt(el.value)||0;
-    var done=po.receivedQty[it.code]||0;
-    var max=(it.qty||0)-done;
-    if(qty>max) qty=max;
-    if(qty<=0) return;
-
-    po.receivedQty[it.code]=done+qty;
-    received+=qty;
-    total+=qty*(it.price||0);
-
-    // Update stock
-    var item=DB.find(function(d){return d.code===it.code;});
-    if(item){item.oh=(item.oh||0)+qty;item.vol=Math.round(item.oh*(item.price||0));item.editOH=item.oh;}
-
-    // Log movement 101
-    if(typeof logMovement==='function') logMovement({mvtType:'101',mvtDesc:'รับสินค้า GR',docType:'PO',docId:poNo,code:it.code,qty:qty,unit:it.unit||'',val:qty*(it.price||0)});
-  });
-
-  // Check fully received
-  var allDone=items.every(function(it){return(po.receivedQty[it.code]||0)>=(it.qty||0);});
-  if(allDone) po.status='received';
-
-  if(window.autoSave) autoSave();
-  if(typeof filterPR==='function') try{filterPR();}catch(e){}
-  if(typeof filterStock==='function') try{filterStock();}catch(e){}
-
-  var modal=document.querySelector('.modal-overlay');if(modal) modal.remove();
-  showToast('✅ รับสินค้า '+poNo+': '+received+' รายการ ฿'+fmtNum(total)+(allDone?' (ครบ)':' (บางส่วน)'),'success');
-  if(typeof logAudit==='function') logAudit('GR','PO',poNo,'','รับ '+received+' items, ฿'+fmtNum(total));
-};
-
-// Inject GR button into receipt section
-setTimeout(function(){
-  var sec=document.getElementById('sec-receipt');
-  if(sec){
-    var hdr=sec.querySelector('.table-header');
-    if(hdr&&!document.getElementById('grBtn10')){
-      var b=document.createElement('button');b.id='grBtn10';b.className='btn btn-primary btn-sm';
-      b.innerHTML='📥 รับจาก PO';b.onclick=openGoodsReceipt;hdr.appendChild(b);
+// ═══ 2. CAMERA SCAN — BarcodeDetector + jsQR fallback ══════════
+// Override scan handler for better UTF-8 support + sound
+window.scHandleScanned = function(raw,format){
+  var code=(raw||'').trim();if(!code)return;
+  // Fix UTF-8 encoding issues
+  try{
+    if(/[\xC0-\xFF]/.test(code)){
+      var b=new Uint8Array(code.length);
+      for(var i=0;i<code.length;i++) b[i]=code.charCodeAt(i);
+      var d=new TextDecoder('utf-8').decode(b);
+      if(d&&!/\uFFFD/.test(d)) code=d;
     }
-  }
-},1500);
+  }catch(e){}
+  code=code.replace(/[\x00-\x1F]/g,'').trim();
+  if(!code)return;
 
-// ─── 3. BARCODE/QR SYSTEM — Google Charts + Preview + Grid ─────
-// QR via Google Charts API (no JS library needed)
-window.makeQRUrl = function(data,size){
-  return 'https://chart.googleapis.com/chart?cht=qr&chs='+(size||100)+'x'+(size||100)+'&chl='+encodeURIComponent(data||'')+'&choe=UTF-8';
+  // Debounce
+  var now=Date.now();
+  if(scHandleScanned._last===code&&now-scHandleScanned._t<2500)return;
+  scHandleScanned._last=code;scHandleScanned._t=now;
+
+  // Visual flash on scan box
+  var box=document.getElementById('scanBox');
+  if(box){
+    box.style.borderColor='#22c55e';
+    setTimeout(function(){box.style.borderColor='';},400);
+  }
+
+  // Sound + Vibrate
+  scBeepSuccess();
+  scVibrate();
+
+  // Lookup
+  scLookupCode(code);
+  showToast('\u2705 \u0E2A\u0E41\u0E01\u0E19\u0E44\u0E14\u0E49: '+code+(format&&format!=='qr_code'?' ['+format+']':''),'success');
 };
 
+// Fix scan frame for production scanner too
+window.prodHandleScanned = function(raw,format){
+  var code=(raw||'').trim();if(!code)return;
+  try{
+    if(/[\xC0-\xFF]/.test(code)){
+      var b=new Uint8Array(code.length);for(var i=0;i<code.length;i++)b[i]=code.charCodeAt(i);
+      var d=new TextDecoder('utf-8').decode(b);if(d&&!/\uFFFD/.test(d))code=d;
+    }
+  }catch(e){}
+  code=code.replace(/[\x00-\x1F]/g,'').trim();if(!code)return;
+  var now=Date.now();if(prodHandleScanned._last===code&&now-prodHandleScanned._t<2500)return;
+  prodHandleScanned._last=code;prodHandleScanned._t=now;
+  scBeepSuccess();scVibrate();
+  if(typeof onScanProductionResult==='function') onScanProductionResult(code);
+  showToast('\u2705 Production scan: '+code,'success');
+};
+
+// ═══ 3. QR CODE — Google Charts API (img src, 100% works) ══════
+window.makeQRUrl = function(data,size){
+  var s=size||100;
+  return 'https://chart.googleapis.com/chart?cht=qr&chs='+s+'x'+s+'&chl='+encodeURIComponent(data||'NODATA')+'&choe=UTF-8';
+};
+
+// ═══ 4. BARCODE/LABEL SYSTEM — Complete rewrite ════════════════
 var BC_DIMS={
-  small:{w:'48mm',h:'24mm',cols:4,bcH:18,qr:20},
-  medium:{w:'72mm',h:'38mm',cols:3,bcH:26,qr:28},
-  large:{w:'96mm',h:'58mm',cols:2,bcH:34,qr:36},
-  shelf:{w:'145mm',h:'40mm',cols:1,bcH:26,qr:28},
-  sticker2x6:{w:'97mm',h:'42mm',cols:2,bcH:22,qr:24},
-  sticker3x10:{w:'63mm',h:'27mm',cols:3,bcH:16,qr:18},
-  single:{w:'100mm',h:'50mm',cols:1,bcH:35,qr:40}
+  small:{w:'48mm',h:'24mm',cols:4,bcH:18,qr:22},
+  medium:{w:'72mm',h:'38mm',cols:3,bcH:26,qr:30},
+  large:{w:'96mm',h:'58mm',cols:2,bcH:34,qr:38},
+  shelf:{w:'145mm',h:'40mm',cols:1,bcH:26,qr:30},
+  sticker2x6:{w:'97mm',h:'42mm',cols:2,bcH:22,qr:26},
+  sticker3x10:{w:'63mm',h:'27mm',cols:3,bcH:16,qr:20},
+  single:{w:'100mm',h:'50mm',cols:1,bcH:35,qr:42}
 };
 
 window.getBcSettings = function(){
@@ -25794,11 +25715,11 @@ window.getBcSettings = function(){
     var cw=parseInt((document.getElementById('bcCustomW')||{}).value)||70;
     var ch=parseInt((document.getElementById('bcCustomH')||{}).value)||40;
     var cc=parseInt((document.getElementById('bcCustomCols')||{}).value)||3;
-    d={w:cw+'mm',h:ch+'mm',cols:cc,bcH:Math.min(ch*.5,40),qr:Math.min(ch*.4,50)};
+    d={w:cw+'mm',h:ch+'mm',cols:cc,bcH:Math.min(ch*.5,40),qr:Math.min(ch*.45,50)};
   } else d=BC_DIMS[size]||BC_DIMS.medium;
 
   var cg=document.getElementById('bcCustomSizeGroup');
-  if(cg) cg.style.display=size==='custom'?'flex':'none';
+  if(cg) cg.style.display=size==='custom'?'block':'none';
 
   return {
     type:type,size:size,dims:d,
@@ -25822,22 +25743,26 @@ window.buildLabelHTML = function(item,cfg){
 
   var lines=[];
   if(cfg.showCode) lines.push('<div style="font-size:'+(fs+2)+'px;font-weight:700;font-family:monospace;letter-spacing:.5px">'+code+'</div>');
-  if(cfg.showName) lines.push('<div style="font-size:'+fs+'px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+name.substring(0,50)+'</div>');
+  if(cfg.showName) lines.push('<div style="font-size:'+fs+'px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%">'+name.substring(0,50)+'</div>');
   if(cfg.showShelf) lines.push('<div style="font-size:'+fs+'px;color:#0066cc">\u{1F4E6} '+shelf+'</div>');
   if(cfg.showGroup) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#7c3aed">'+group+'</div>');
-  if(cfg.showUnit) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#666">'+unit+'</div>');
-  if(cfg.showVendor) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#666">'+vendor+'</div>');
+  if(cfg.showUnit)  lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#666">'+unit+'</div>');
+  if(cfg.showVendor)lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#666">'+vendor+'</div>');
 
+  // QR data
   var qd=code;
   if(cfg.showName&&name) qd+='|'+name.substring(0,20);
   if(cfg.showShelf&&shelf!=='-') qd+='|'+shelf;
 
-  var bcSvg='<svg id="bc_'+sid+'" style="max-width:100%;height:'+(d.bcH||26)+'px"></svg>';
-  var qrImg='<img src="'+makeQRUrl(qd,(d.qr||28)*3)+'" style="width:'+(d.qr||28)+'px;height:'+(d.qr||28)+'px;image-rendering:pixelated" alt="QR">';
+  // QR = Google Charts API img (always works, no library needed)
+  var qrSize=d.qr||30;
+  var qrImg='<img src="'+makeQRUrl(qd,qrSize*3)+'" width="'+qrSize+'" height="'+qrSize+'" style="image-rendering:pixelated;display:block" alt="QR">';
+  // Barcode = JsBarcode SVG
+  var bcSvg='<svg id="bc_'+sid+'" style="max-width:100%;height:'+(d.bcH||26)+'px;display:block"></svg>';
 
   var codeHtml='';
   if(cfg.type==='barcode') codeHtml=bcSvg;
-  else if(cfg.type==='qr') codeHtml='<div style="text-align:center">'+qrImg+'</div>';
+  else if(cfg.type==='qr') codeHtml='<div style="text-align:center;padding:2px 0">'+qrImg+'</div>';
   else codeHtml='<div style="display:flex;align-items:center;gap:4px">'+bcSvg+qrImg+'</div>';
 
   return '<div class="bc-label" data-code="'+code+'" style="width:'+d.w+';min-height:'+d.h+
@@ -25846,288 +25771,2306 @@ window.buildLabelHTML = function(item,cfg){
     codeHtml+lines.join('')+'</div>';
 };
 
+// Render JsBarcode SVGs in a container
+function _renderJsBarcodes(container,bcH){
+  if(!window.JsBarcode) return;
+  var svgs=container.querySelectorAll('svg[id^="bc_"]');
+  svgs.forEach(function(el){
+    var code=el.closest('.bc-label');
+    if(!code) return;
+    var c=code.getAttribute('data-code');
+    if(!c) return;
+    try{JsBarcode(el,c,{format:'CODE128',height:bcH||26,displayValue:false,margin:1});}catch(e){
+      el.innerHTML='<text x="2" y="12" style="font-size:8px;fill:red">ERR</text>';
+    }
+  });
+}
+
 window.renderBarcodePreview = function(){
   var area=document.getElementById('bcPreviewArea');if(!area)return;
   var cfg=getBcSettings();
   if(!window._bcSelected||!_bcSelected.length){
-    area.innerHTML='<div style="text-align:center;color:var(--text3);padding:40px 20px"><div style="font-size:32px;margin-bottom:8px">\u{1F3F7}\uFE0F</div>\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32\u0E17\u0E32\u0E07\u0E0B\u0E49\u0E32\u0E22\u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E14\u0E39\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07</div>';
+    area.innerHTML='<div style="text-align:center;color:var(--text3);padding:40px 20px"><div style="font-size:36px;margin-bottom:8px">\u{1F3F7}\uFE0F</div>\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32\u0E17\u0E32\u0E07\u0E0B\u0E49\u0E32\u0E22\u0E40\u0E1E\u0E37\u0E48\u0E2D\u0E14\u0E39\u0E15\u0E31\u0E27\u0E2D\u0E22\u0E48\u0E32\u0E07</div>';
     return;
   }
   var codes=_bcSelected.slice(0,16);
   var cols=window._bcGridOverride||cfg.dims.cols;
-  var h='<div style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:5px;padding:6px">';
-  codes.forEach(function(c){var it=DB.find(function(i){return i.code===c;});if(it) h+=buildLabelHTML(it,cfg);});
-  h+='</div>';
-  if(_bcSelected.length>16) h+='<div style="text-align:center;font-size:11px;color:var(--text3);padding:4px">...+'+(_bcSelected.length-16)+' \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</div>';
 
-  // Settings summary bar
-  h+='<div style="margin-top:6px;padding:6px 10px;background:var(--bg4);border-radius:6px;font-size:10px;color:var(--text2);display:flex;gap:10px;flex-wrap:wrap">';
-  h+='<span>\u{1F4CA} '+_bcSelected.length+'</span>';
-  h+='<span>\u{1F4D0} '+cfg.dims.w+'\u00D7'+cfg.dims.h+'</span>';
+  var h='<div id="bcPreviewGrid" style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:5px;padding:6px;background:#f9f9f9">';
+  codes.forEach(function(c){
+    var it=DB.find(function(i){return i.code===c;});
+    if(it) h+=buildLabelHTML(it,cfg);
+  });
+  h+='</div>';
+  if(_bcSelected.length>16) h+='<div style="text-align:center;font-size:11px;color:var(--text3);padding:4px">...\u0E2D\u0E35\u0E01 '+(_bcSelected.length-16)+' \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</div>';
+
+  // Summary bar with current settings
+  h+='<div style="margin-top:8px;padding:8px 12px;background:var(--bg4);border-radius:6px;font-size:11px;color:var(--text2);display:flex;gap:12px;flex-wrap:wrap;align-items:center">';
+  h+='<span>\u{1F4CA} <b>'+_bcSelected.length+'</b> \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</span>';
+  h+='<span>\u{1F4D0} '+cfg.dims.w+' \u00D7 '+cfg.dims.h+'</span>';
   h+='<span>\u{1F524} '+cfg.fontSize+'px</span>';
-  h+='<span>'+cfg.fontFamily.split(',')[0].replace(/'/g,'')+'</span>';
-  h+='<span>pad:'+cfg.padding+'</span>';
-  h+='<span>'+(cfg.type==='barcode'?'\u25AE Barcode':cfg.type==='qr'?'\u25FB QR':'\u25AE+\u25FB Both')+'</span></div>';
+  h+='<span>\u{1F3A8} '+cfg.fontFamily.split(',')[0].replace(/'/g,'')+'</span>';
+  h+='<span>pad: '+cfg.padding+'px</span>';
+  h+='<span>'+(cfg.type==='barcode'?'\u25AE Barcode':cfg.type==='qr'?'\u25FB QR':'\u25AE+\u25FB Both')+'</span>';
+  h+='<span>grid: '+cols+' col</span>';
+  h+='</div>';
+
   area.innerHTML=h;
 
-  // Render JsBarcode (QR already rendered as img)
-  if((cfg.type==='barcode'||cfg.type==='both')&&window.JsBarcode){
-    setTimeout(function(){
-      codes.forEach(function(c){
-        var el=document.getElementById('bc_'+c.replace(/[^a-z0-9]/gi,'_'));
-        if(el) try{JsBarcode(el,c,{format:'CODE128',height:cfg.dims.bcH||26,displayValue:false,margin:1});}catch(e){}
-      });
-    },100);
+  // Render JsBarcode SVGs
+  if(cfg.type==='barcode'||cfg.type==='both'){
+    setTimeout(function(){_renderJsBarcodes(area,cfg.dims.bcH);},120);
   }
 };
 
-// Print
+// Print labels
 window.bcPrint = function(){
   if(!_bcSelected||!_bcSelected.length){showToast('\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32\u0E01\u0E48\u0E2D\u0E19','');return;}
-  var cfg=getBcSettings(), cols=cfg.dims.cols;
-  var h='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Labels</title>';
+  var cfg=getBcSettings(),cols=cfg.dims.cols;
+  var h='<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width"><title>Labels</title>';
   h+='<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>';
   h+='<style>@page{margin:'+(cfg.size==='single'?'2mm':'5mm')+'}*{margin:0;padding:0;box-sizing:border-box}';
-  h+='body{font-family:'+cfg.fontFamily+'}.g{display:grid;grid-template-columns:repeat('+cols+',1fr);gap:3px;padding:3px}</style></head><body><div class="g">';
-  _bcSelected.forEach(function(c){var it=DB.find(function(i){return i.code===c;});if(it)h+=buildLabelHTML(it,cfg);});
-  h+='</div><script>window.onload=function(){document.querySelectorAll("svg[id^=bc_]").forEach(function(el){';
-  h+='var c=el.closest(".bc-label").getAttribute("data-code");';
-  h+='try{JsBarcode(el,c,{format:"CODE128",height:'+(cfg.dims.bcH||26)+',displayValue:false,margin:1});}catch(e){}});';
-  h+='setTimeout(function(){window.print();},600);};<\/script></body></html>';
+  h+='body{font-family:'+cfg.fontFamily+'}.g{display:grid;grid-template-columns:repeat('+cols+',1fr);gap:3px;padding:3px}</style>';
+  h+='</head><body><div class="g">';
+  _bcSelected.forEach(function(c){var it=DB.find(function(i){return i.code===c;});if(it) h+=buildLabelHTML(it,cfg);});
+  h+='</div><script>window.onload=function(){';
+  h+='document.querySelectorAll("svg[id^=bc_]").forEach(function(el){var p=el.closest(".bc-label");if(!p)return;var c=p.getAttribute("data-code");try{JsBarcode(el,c,{format:"CODE128",height:'+(cfg.dims.bcH||26)+',displayValue:false,margin:1});}catch(e){}});';
+  h+='setTimeout(function(){window.print();},700);};';
+  h+='<\/script></body></html>';
   var w=window.open('','_blank');if(!w){showToast('Popup blocked','error');return;}
   w.document.write(h);w.document.close();
 };
 
-// Template save/load
-window.bcSaveTemplate = function(){
-  var c=getBcSettings();var t={type:c.type,size:c.size,fontSize:c.fontSize,padding:c.padding,fontFamily:c.fontFamily,
+// Save/Load template
+window.bcSaveTemplate=function(){
+  var c=getBcSettings();
+  var t={type:c.type,size:c.size,fontSize:c.fontSize,padding:c.padding,fontFamily:c.fontFamily,
     showCode:c.showCode,showName:c.showName,showShelf:c.showShelf,showGroup:c.showGroup,showUnit:c.showUnit,showVendor:c.showVendor};
   if(c.size==='custom'){t.cW=parseInt((document.getElementById('bcCustomW')||{}).value)||70;t.cH=parseInt((document.getElementById('bcCustomH')||{}).value)||40;t.cC=parseInt((document.getElementById('bcCustomCols')||{}).value)||3;}
-  localStorage.setItem('amigo_bc_tpl',JSON.stringify(t));showToast('\u{1F4BE} \u0E1A\u0E31\u0E19\u0E17\u0E36\u0E01 Template','success');
+  localStorage.setItem('amigo_bc_tpl',JSON.stringify(t));
+  showToast('\u{1F4BE} \u0E1A\u0E31\u0E19\u0E17\u0E36\u0E01 Template \u0E41\u0E25\u0E49\u0E27','success');
 };
-window.bcLoadTemplate = function(){
+window.bcLoadTemplate=function(){
   var r=localStorage.getItem('amigo_bc_tpl');if(!r){showToast('\u0E44\u0E21\u0E48\u0E1E\u0E1A Template','');return;}
-  try{var t=JSON.parse(r);
+  try{
+    var t=JSON.parse(r);
     document.querySelectorAll('input[name="bcType"]').forEach(function(r){r.checked=r.value===t.type;});
     var s=document.getElementById('bcSize');if(s)s.value=t.size||'medium';
     var f=document.getElementById('bcFontSize');if(f){f.value=t.fontSize||9;var fv=document.getElementById('bcFontVal');if(fv)fv.textContent=(t.fontSize||9)+'px';}
     var p=document.getElementById('bcPadding');if(p){p.value=t.padding||4;var pv=document.getElementById('bcPadVal');if(pv)pv.textContent=(t.padding||4)+'px';}
     var ff=document.getElementById('bcFontFamily');if(ff&&t.fontFamily)ff.value=t.fontFamily;
-    if(t.size==='custom'){var cw=document.getElementById('bcCustomW');if(cw)cw.value=t.cW||70;var ch=document.getElementById('bcCustomH');if(ch)ch.value=t.cH||40;var cc=document.getElementById('bcCustomCols');if(cc)cc.value=t.cC||3;}
-    ['showCode','showName','showShelf','showGroup','showUnit','showVendor'].forEach(function(k){
-      var el=document.getElementById('bc'+k.charAt(0).toUpperCase()+k.slice(1));if(el&&typeof t[k]==='boolean')el.checked=t[k];
+    if(t.size==='custom'){
+      var cw=document.getElementById('bcCustomW');if(cw)cw.value=t.cW||70;
+      var ch=document.getElementById('bcCustomH');if(ch)ch.value=t.cH||40;
+      var cc=document.getElementById('bcCustomCols');if(cc)cc.value=t.cC||3;
+    }
+    ['Code','Name','Shelf','Group','Unit','Vendor'].forEach(function(k){
+      var el=document.getElementById('bcShow'+k);if(el&&typeof t['show'+k]==='boolean')el.checked=t['show'+k];
     });
-    renderBarcodePreview();showToast('\u{1F4C2} \u0E42\u0E2B\u0E25\u0E14 Template','success');
+    renderBarcodePreview();
+    showToast('\u{1F4C2} \u0E42\u0E2B\u0E25\u0E14 Template \u0E41\u0E25\u0E49\u0E27','success');
   }catch(e){showToast('\u274C Template error','error');}
 };
 
-// Inject grid column selector buttons
-setTimeout(function(){
-  var sizeEl=document.getElementById('bcSize');
-  if(sizeEl&&!document.getElementById('bcGridWrap')){
-    var wrap=document.createElement('div');wrap.id='bcGridWrap';wrap.className='form-group';wrap.style.marginTop='8px';
-    wrap.innerHTML='<label>Grid \u0E04\u0E2D\u0E25\u0E31\u0E21\u0E19\u0E4C Preview</label><div style="display:flex;gap:4px">'+
-      [1,2,3,4,5,6].map(function(n){
-        return '<button class="btn btn-secondary btn-sm bc-grid-btn" id="bcG'+n+'" onclick="'+
-          'document.querySelectorAll(\'.bc-grid-btn\').forEach(function(b){b.classList.remove(\'active\');});'+
-          'this.classList.add(\'active\');window._bcGridOverride='+n+';renderBarcodePreview()" style="flex:1;min-width:0;padding:6px">'+n+'</button>';
-      }).join('')+'</div>';
-    sizeEl.closest('.form-group').after(wrap);
+// ═══ 5. Grid Column Selector + Responsive CSS ══════════════════
+(function(){
+  // Inject enhanced CSS
+  if(document.getElementById('v11css')) return;
+  var s=document.createElement('style');s.id='v11css';
+  s.textContent=[
+    '/* Checkbox visibility fix */',
+    '#bcShowCode,#bcShowName,#bcShowShelf,#bcShowGroup,#bcShowUnit,#bcShowVendor{',
+    '  width:18px!important;height:18px!important;cursor:pointer!important;',
+    '  accent-color:var(--accent);-webkit-appearance:checkbox!important;appearance:checkbox!important}',
+    '.bc-grid-btn{transition:all .15s}',
+    '.bc-grid-btn.active{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important}',
+    '/* Mobile barcode section */',
+    '@media(max-width:768px){',
+    '  #masterTabBarcode>div{grid-template-columns:1fr!important}',
+    '  .bc-label{width:100%!important;min-width:0!important}',
+    '  #bcPreviewGrid{grid-template-columns:repeat(2,1fr)!important}',
+    '}',
+    '/* Scan overlay */',
+    '#scanBox{transition:border-color .3s}',
+    '.scan-flash{position:absolute;inset:0;background:rgba(34,197,94,.2);border-radius:8px;animation:scanPulse .4s ease-out forwards;pointer-events:none}',
+    '@keyframes scanPulse{0%{opacity:1}100%{opacity:0}}'
+  ].join('\n');
+  document.head.appendChild(s);
 
-    // Add onChange to bcSize to reset grid override
-    sizeEl.addEventListener('change',function(){window._bcGridOverride=null;document.querySelectorAll('.bc-grid-btn').forEach(function(b){b.classList.remove('active');});renderBarcodePreview();});
-  }
-},1500);
+  // Grid column buttons
+  setTimeout(function(){
+    var sizeEl=document.getElementById('bcSize');
+    if(false&&!document.getElementById('bcGridWrap11')){// disabled by v12 patch
+      var wrap=document.createElement('div');wrap.id='bcGridWrap11';wrap.className='form-group';wrap.style.marginTop='8px';
+      wrap.innerHTML='<label>Grid \u0E04\u0E2D\u0E25\u0E31\u0E21\u0E19\u0E4C Preview</label><div style="display:flex;gap:4px">'+
+        [1,2,3,4,5,6].map(function(n){
+          return '<button class="btn btn-secondary btn-sm bc-grid-btn" onclick="'+
+            'document.querySelectorAll(\'.bc-grid-btn\').forEach(function(b){b.classList.remove(\'active\');});'+
+            'this.classList.add(\'active\');window._bcGridOverride='+n+';renderBarcodePreview()" style="flex:1;min-width:0;padding:6px 2px">'+n+'</button>';
+        }).join('')+'</div>';
+      var parent=sizeEl.closest('.form-group');
+      if(parent&&parent.nextSibling) parent.parentNode.insertBefore(wrap,parent.nextSibling);
+      else if(parent) parent.parentNode.appendChild(wrap);
 
-// ─── 4. MASTER DATA IMPORT — Clear & Replace ──────────────────
+      // Reset grid on size change
+      sizeEl.addEventListener('change',function(){
+        window._bcGridOverride=null;
+        document.querySelectorAll('.bc-grid-btn').forEach(function(b){b.classList.remove('active');});
+        renderBarcodePreview();
+      });
+    }
+  },1500);
+})();
+
+// ═══ 6. ERP STRUCTURE FIX — Ensure all modules work ════════════
+// Fix showSection to handle all sections properly
+(function(){
+  var _origShow = window.showSection;
+  window.showSection = function(id, el){
+    // Call original
+    if(_origShow) try{_origShow(id,el);}catch(e){}
+
+    // Ensure section is visible
+    var sec=document.getElementById('sec-'+id);
+    if(sec){
+      document.querySelectorAll('.section').forEach(function(s){s.style.display='none';});
+      sec.style.display='block';
+    }
+
+    // Update active nav
+    if(el){
+      document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active');});
+      el.classList.add('active');
+    }
+
+    // Trigger module-specific renders
+    setTimeout(function(){
+      if(id==='dashboard'&&typeof renderDashboard==='function') try{renderDashboard();}catch(e){}
+      if(id==='stock'&&typeof filterStock==='function') try{filterStock();}catch(e){}
+      if(id==='pr'&&typeof filterPR==='function') try{filterPR();}catch(e){}
+      if(id==='barcode'&&typeof renderBarcodePreview==='function') try{renderBarcodePreview();}catch(e){}
+    },100);
+  };
+})();
+
+// ═══ 7. MASTER DATA IMPORT — Clear & Replace ═══════════════════
 window.importCSV = function(type){
   if(type==='master'){
-    if(!confirm('\u26A0\uFE0F Import Master Data \u0E08\u0E30\u0E25\u0E1A\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E40\u0E14\u0E34\u0E21\u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14 \u0E41\u0E25\u0E49\u0E27\u0E19\u0E33\u0E40\u0E02\u0E49\u0E32\u0E43\u0E2B\u0E21\u0E48\n\n\u0E14\u0E33\u0E40\u0E19\u0E34\u0E19\u0E01\u0E32\u0E23?'))return;
+    if(!confirm('\u26A0\uFE0F Import Master Data \u0E08\u0E30\u0E25\u0E1A\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25\u0E40\u0E14\u0E34\u0E21\u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14\n\u0E41\u0E25\u0E49\u0E27\u0E19\u0E33\u0E40\u0E02\u0E49\u0E32\u0E43\u0E2B\u0E21\u0E48\u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14\n\n\u0E14\u0E33\u0E40\u0E19\u0E34\u0E19\u0E01\u0E32\u0E23?'))return;
     var inp=Object.assign(document.createElement('input'),{type:'file',accept:'.csv'});
     inp.onchange=function(){if(!inp.files[0])return;
       var rd=new FileReader();rd.onload=function(ev){
         try{
-          var rows=ev.target.result.split('\n').map(function(r){return r.split(',').map(function(c){return c.replace(/^"|"$/g,'').trim();});});
+          var text=ev.target.result;
+          var rows=text.split('\n').map(function(r){return r.split(',').map(function(c){return c.replace(/^"|"$/g,'').trim();});});
           if(rows.length<2){showToast('\u0E44\u0E1F\u0E25\u0E4C\u0E27\u0E48\u0E32\u0E07','error');return;}
           var old=DB.length;DB.length=0;var n=0;
           rows.slice(1).forEach(function(c){
             if(!c[0])return;
-            DB.push({code:c[0],name:c[1]||'',unit:c[2]||'\u0E0A\u0E34\u0E49\u0E19',vendorCode:c[3]||'',vendorName:c[4]||'',warehouse:c[4]||c[3]||'',
+            var oh=parseInt(c[7])||0, price=parseFloat(c[6])||0;
+            DB.push({
+              code:c[0],name:c[1]||'',unit:c[2]||'\u0E0A\u0E34\u0E49\u0E19',
+              vendorCode:c[3]||'',vendorName:c[4]||'',warehouse:c[4]||c[3]||'',
               abc:(['A','B','C','D'].indexOf((c[5]||'C').toUpperCase())>=0)?(c[5]||'C').toUpperCase():'C',
-              price:parseFloat(c[6])||0,oh:parseInt(c[7])||0,avg:parseFloat(c[8])||0,
-              leadTime:parseFloat(c[9])||0,moq:parseInt(c[10])||0,safetyStock:parseInt(c[11])||0,reorderQty:parseInt(c[12])||0,
+              price:price,oh:oh,avg:parseFloat(c[8])||0,
+              leadTime:parseFloat(c[9])||0,moq:parseInt(c[10])||0,
+              safetyStock:parseInt(c[11])||0,reorderQty:parseInt(c[12])||0,
               purchGroup:c[13]||'',materialGroup:c[14]||'',currency:c[15]||'THB',
               procMethod:(['ROP','MinMax','MRP'].indexOf(c[16])>=0)?c[16]:'ROP',
               procType:(['Buy','Make'].indexOf(c[17])>=0)?c[17]:'Buy',
-              minQty:parseInt(c[18])||0,maxQty:parseInt(c[19])||0,note:c[20]||'',
-              vol:Math.round((parseInt(c[7])||0)*(parseFloat(c[6])||0)),tn:0,total:0,monthly:Array(12).fill(0),
-              editOH:parseInt(c[7])||0});n++;
+              minQty:parseInt(c[18])||0,maxQty:parseInt(c[19])||0,
+              note:c[20]||'',
+              vol:Math.round(oh*price),tn:0,total:0,monthly:Array(12).fill(0),editOH:oh
+            });n++;
           });
-          window.DB=DB;if(window.autoSave)autoSave();if(window.reRenderAll)reRenderAll();
+          window.DB=DB;
+          if(window.autoSave) autoSave();
+          if(window.reRenderAll) reRenderAll();
           showToast('\u2705 \u0E25\u0E49\u0E32\u0E07 '+old+' \u2192 \u0E19\u0E33\u0E40\u0E02\u0E49\u0E32 '+n+' \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23','success');
+          if(typeof logAudit==='function') logAudit('IMPORT','Master','','','Clear+Replace: '+old+'\u2192'+n);
         }catch(err){showToast('\u274C '+err.message,'error');}
       };rd.readAsText(inp.files[0],'UTF-8');
     };inp.click();return;
   }
-  // Other types
+  // Stock/Usage types
   var inp2=Object.assign(document.createElement('input'),{type:'file',accept:'.csv'});
   inp2.onchange=function(){if(!inp2.files[0])return;
     var rd=new FileReader();rd.onload=function(ev){
       try{
         var rows=ev.target.result.split('\n').map(function(r){return r.split(',').map(function(c){return c.replace(/^"|"$/g,'').trim();});});
         if(rows.length<2)return;var u=0;
-        if(type==='stock'){rows.slice(1).forEach(function(c){if(!c[0])return;var it=DB.find(function(i){return i.code===c[0];});if(!it)return;var oh=parseFloat(c[3]);if(!isNaN(oh)){it.oh=Math.round(oh);it.vol=Math.round(it.oh*(it.price||0));u++;}});
-          showToast('Stock: '+u+' updated','success');}
-        if(window.autoSave)autoSave();if(window.reRenderAll)reRenderAll();
+        if(type==='stock'){
+          rows.slice(1).forEach(function(c){if(!c[0])return;var it=DB.find(function(i){return i.code===c[0];});if(!it)return;
+            var oh=parseFloat(c[3]);if(!isNaN(oh)){it.oh=Math.round(oh);it.vol=Math.round(it.oh*(it.price||0));it.editOH=it.oh;u++;}});
+          showToast('\u2705 Stock: '+u+' \u0E2D\u0E31\u0E1E\u0E40\u0E14\u0E17','success');
+        }else if(type==='usage'){
+          rows.slice(1).forEach(function(c){if(!c[0])return;var it=DB.find(function(i){return i.code===c[0];});if(!it)return;
+            var m=[];for(var i=0;i<12;i++){var v=parseFloat(c[3+i]);if(isNaN(v))return;m.push(v);}
+            it.monthly=m;it.avg=Math.round(m.reduce(function(a,b){return a+b;},0)/12*10)/10;u++;});
+          showToast('\u2705 Usage: '+u+' \u0E2D\u0E31\u0E1E\u0E40\u0E14\u0E17','success');
+        }
+        if(window.autoSave) autoSave();
+        if(window.reRenderAll) reRenderAll();
       }catch(err){showToast('\u274C '+err.message,'error');}
     };rd.readAsText(inp2.files[0],'UTF-8');
   };inp2.click();
 };
 
-// ─── 5. SCAN FIX ───────────────────────────────────────────────
-window._fixScanResult = function(raw){
-  if(!raw) return '';
-  try{if(/[\xC0-\xFF]/.test(raw)){var b=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)b[i]=raw.charCodeAt(i);var d=new TextDecoder('utf-8').decode(b);if(d&&!/\uFFFD/.test(d))return d;}}catch(e){}
-  return raw.replace(/[\x00-\x1F]/g,'').trim();
-};
-
-// ─── 6. VENDOR PORTAL ─────────────────────────────────────────
-window.vendorPortalLoad = function(vid){
-  if(!vid) return;
-  var vendor=(window.VendorMaster||[]).find(function(v){return v.id===vid||v.code===vid;});
-  var kpi=document.getElementById('vendorPortalKPIs');
-  if(!kpi) return;
-  if(!vendor){kpi.innerHTML='<div style="padding:20px;text-align:center;color:var(--text3)">\u0E44\u0E21\u0E48\u0E1E\u0E1A\u0E02\u0E49\u0E2D\u0E21\u0E39\u0E25 Vendor</div>';return;}
-
-  var vPOs=(window.PRs||[]).filter(function(p){return(p.items||[]).some(function(it){return it.vendor===vendor.code||it.vendor===vendor.name;});});
-  var totalVal=vPOs.reduce(function(s,p){return s+(p.total||0);},0);
-  var openPOs=vPOs.filter(function(p){return p.status==='approved'||p.status==='ordered';});
-  var rcvPOs=vPOs.filter(function(p){return p.status==='received';});
-
-  var h='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:16px">';
-  h+='<div style="background:var(--bg4);border-radius:8px;padding:12px;text-align:center"><div style="font-size:24px;font-weight:700;color:var(--accent)">'+vPOs.length+'</div><div style="font-size:11px;color:var(--text3)">PO \u0E17\u0E31\u0E49\u0E07\u0E2B\u0E21\u0E14</div></div>';
-  h+='<div style="background:var(--bg4);border-radius:8px;padding:12px;text-align:center"><div style="font-size:24px;font-weight:700;color:var(--warn)">'+openPOs.length+'</div><div style="font-size:11px;color:var(--text3)">PO \u0E40\u0E1B\u0E34\u0E14\u0E2D\u0E22\u0E39\u0E48</div></div>';
-  h+='<div style="background:var(--bg4);border-radius:8px;padding:12px;text-align:center"><div style="font-size:24px;font-weight:700;color:var(--accent3)">'+rcvPOs.length+'</div><div style="font-size:11px;color:var(--text3)">\u0E23\u0E31\u0E1A\u0E41\u0E25\u0E49\u0E27</div></div>';
-  h+='<div style="background:var(--bg4);border-radius:8px;padding:12px;text-align:center"><div style="font-size:20px;font-weight:700;color:var(--accent)">\u0E3F'+fmtNum(totalVal)+'</div><div style="font-size:11px;color:var(--text3)">\u0E21\u0E39\u0E25\u0E04\u0E48\u0E32\u0E23\u0E27\u0E21</div></div>';
+// ═══ 8. GOODS RECEIPT FROM PO ══════════════════════════════════
+window.openGoodsReceipt = function(){
+  var pos=(window.PRs||[]).filter(function(p){return p.status==='approved'||p.status==='ordered';});
+  if(!pos.length){showToast('\u0E44\u0E21\u0E48\u0E21\u0E35 PO \u0E17\u0E35\u0E48\u0E2D\u0E19\u0E38\u0E21\u0E31\u0E15\u0E34\u0E41\u0E25\u0E49\u0E27','');return;}
+  var h='<div style="font-size:11px;color:var(--text3);margin-bottom:10px;padding:8px;background:var(--bg4);border-radius:6px">\u26A0\uFE0F \u0E23\u0E30\u0E1A\u0E1A\u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32\u0E08\u0E32\u0E01 PO \u0E40\u0E17\u0E48\u0E32\u0E19\u0E31\u0E49\u0E19 \u2014 \u0E08\u0E33\u0E19\u0E27\u0E19\u0E23\u0E31\u0E1A\u0E15\u0E49\u0E2D\u0E07 <b>\u0E44\u0E21\u0E48\u0E40\u0E01\u0E34\u0E19</b> \u0E08\u0E33\u0E19\u0E27\u0E19\u0E2A\u0E31\u0E48\u0E07</div>';
+  h+='<div style="max-height:55vh;overflow-y:auto">';
+  pos.forEach(function(po){
+    var rcv=po.receivedQty||{};
+    h+='<div style="background:var(--bg4);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px">';
+    h+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">';
+    h+='<div><span style="font-weight:700;color:var(--accent)">'+po.no+'</span> <span style="font-size:11px;color:var(--text3)">'+po.date+'</span></div>';
+    h+='<button class="btn btn-primary btn-sm" onclick="processGR(\''+po.no+'\')">\u{1F4E5} \u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32 PO \u0E19\u0E35\u0E49</button></div>';
+    h+='<div style="overflow-x:auto"><table class="data-table" style="font-size:11px"><thead><tr>';
+    h+='<th>\u0E23\u0E2B\u0E31\u0E2A</th><th>\u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</th><th class="num">\u0E2A\u0E31\u0E48\u0E07</th><th class="num">\u0E23\u0E31\u0E1A\u0E41\u0E25\u0E49\u0E27</th><th class="num">\u0E04\u0E07\u0E40\u0E2B\u0E25\u0E37\u0E2D</th><th>\u0E23\u0E31\u0E1A\u0E04\u0E23\u0E31\u0E49\u0E07\u0E19\u0E35\u0E49</th></tr></thead><tbody>';
+    (po.items||[]).forEach(function(it,idx){
+      var done=rcv[it.code]||0, remain=(it.qty||0)-done;
+      h+='<tr><td class="code">'+it.code+'</td><td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(it.name||'')+'</td>';
+      h+='<td class="num">'+(it.qty||0)+'</td>';
+      h+='<td class="num" style="color:var(--accent3)">'+done+'</td>';
+      h+='<td class="num" style="color:'+(remain>0?'var(--warn)':'var(--accent3)')+'">'+remain+'</td>';
+      h+='<td><input type="number" id="gr_'+po.no.replace(/\W/g,'')+'_'+idx+'" value="'+(remain>0?remain:0)+'" min="0" max="'+remain+'" style="width:70px;padding:5px;text-align:right;border:1px solid var(--border2);border-radius:4px;background:var(--bg4);color:var(--text)"'+(remain<=0?' disabled style="opacity:.4"':'')+' onchange="var mx='+remain+';if(parseInt(this.value)>mx){this.value=mx;showToast(\'\u0E44\u0E21\u0E48\u0E40\u0E01\u0E34\u0E19 \'+mx,\'error\')}"></td></tr>';
+    });
+    h+='</tbody></table></div></div>';
+  });
   h+='</div>';
-
-  var sL={pending:'\u0E23\u0E2D\u0E2D\u0E19\u0E38\u0E21\u0E31\u0E15\u0E34',approved:'\u0E2D\u0E19\u0E38\u0E21\u0E31\u0E15\u0E34',ordered:'\u0E2A\u0E31\u0E48\u0E07\u0E41\u0E25\u0E49\u0E27',received:'\u0E23\u0E31\u0E1A\u0E41\u0E25\u0E49\u0E27',rejected:'\u0E1B\u0E0F\u0E34\u0E40\u0E2A\u0E18',draft:'Draft'};
-  var sC={pending:'status-pending',approved:'status-approved',ordered:'status-ordered',received:'status-approved',rejected:'status-rejected',draft:'status-draft'};
-
-  h+='<div class="table-card" style="padding:0"><div class="table-header"><div class="table-title">\u{1F4CB} \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23 PO</div></div>';
-  h+='<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>PO No.</th><th>\u0E27\u0E31\u0E19\u0E17\u0E35\u0E48</th><th class="num">\u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</th><th class="num">\u0E21\u0E39\u0E25\u0E04\u0E48\u0E32</th><th>\u0E2A\u0E16\u0E32\u0E19\u0E30</th><th>\u0E08\u0E31\u0E14\u0E01\u0E32\u0E23</th></tr></thead><tbody>';
-
-  vPOs.slice().reverse().forEach(function(po){
-    h+='<tr><td class="code">'+po.no+'</td><td style="font-size:11px">'+po.date+'</td>';
-    h+='<td class="num">'+(po.items||[]).length+'</td>';
-    h+='<td class="num">\u0E3F'+fmtNum(po.total||0)+'</td>';
-    h+='<td><span class="status-badge '+(sC[po.status]||'status-draft')+'">'+(sL[po.status]||po.status)+'</span></td>';
-    h+='<td style="white-space:nowrap">';
-    h+='<button class="btn btn-secondary btn-sm" onclick="vpViewPO(\''+po.no+'\')">\u{1F441}</button> ';
-    h+='<button class="btn btn-secondary btn-sm" onclick="vpPrintPO(\''+po.no+'\')">\u{1F5A8}\uFE0F</button>';
-    h+='</td></tr>';
-  });
-  if(!vPOs.length) h+='<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px">\u0E44\u0E21\u0E48\u0E21\u0E35 PO</td></tr>';
-  h+='</tbody></table></div></div>';
-  kpi.innerHTML=h;
-};
-
-window.vpViewPO = function(poNo){
-  var po=(window.PRs||[]).find(function(p){return p.no===poNo;});if(!po)return;
-  var h='<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;font-size:12px">';
-  h+='<div><strong>PO:</strong> '+po.no+'</div><div><strong>\u0E27\u0E31\u0E19\u0E17\u0E35\u0E48:</strong> '+po.date+'</div>';
-  h+='<div><strong>\u0E2A\u0E23\u0E49\u0E32\u0E07\u0E42\u0E14\u0E22:</strong> '+(po.createdBy||'-')+'</div><div><strong>\u0E2A\u0E16\u0E32\u0E19\u0E30:</strong> '+po.status+'</div></div>';
-  h+='<div style="overflow-x:auto"><table class="data-table"><thead><tr><th>#</th><th>\u0E23\u0E2B\u0E31\u0E2A</th><th>\u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</th><th class="num">\u0E08\u0E33\u0E19\u0E27\u0E19</th><th>\u0E2B\u0E19\u0E48\u0E27\u0E22</th><th class="num">\u0E23\u0E32\u0E04\u0E32</th><th class="num">\u0E23\u0E27\u0E21</th></tr></thead><tbody>';
-  (po.items||[]).forEach(function(it,i){
-    h+='<tr><td>'+(i+1)+'</td><td class="code">'+it.code+'</td><td>'+(it.name||'')+'</td>';
-    h+='<td class="num">'+(it.qty||0)+'</td><td>'+(it.unit||'')+'</td>';
-    h+='<td class="num">\u0E3F'+fmtNum(it.price||0)+'</td>';
-    h+='<td class="num" style="font-weight:700">\u0E3F'+fmtNum((it.qty||0)*(it.price||0))+'</td></tr>';
-  });
-  h+='</tbody></table></div>';
-  h+='<div style="text-align:right;margin-top:10px;font-size:16px;font-weight:700">\u0E23\u0E27\u0E21: \u0E3F'+fmtNum(po.total||0)+'</div>';
-
   var ov=document.createElement('div');ov.className='modal-overlay';ov.onclick=function(e){if(e.target===ov)ov.remove();};
-  ov.innerHTML='<div class="modal modal-lg"><div class="modal-head"><h3>\u{1F4CB} PO: '+po.no+'</h3><button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">\u2715</button></div><div class="modal-body" style="overflow-y:auto;max-height:70vh">'+h+'</div><div class="modal-foot"><button class="btn btn-secondary" onclick="this.closest(\'.modal-overlay\').remove()">\u0E1B\u0E34\u0E14</button> <button class="btn btn-primary" onclick="vpPrintPO(\''+po.no+'\');this.closest(\'.modal-overlay\').remove()">\u{1F5A8}\uFE0F \u0E1E\u0E34\u0E21\u0E1E\u0E4C</button></div></div>';
+  ov.innerHTML='<div class="modal modal-lg"><div class="modal-head"><h3>\u{1F4E5} \u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32\u0E08\u0E32\u0E01 PO (Goods Receipt)</h3><button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">\u2715</button></div><div class="modal-body">'+h+'</div></div>';
   document.body.appendChild(ov);
 };
 
-window.vpPrintPO = function(poNo){
-  var po=(window.PRs||[]).find(function(p){return p.no===poNo;});if(!po)return;
-  var rows=(po.items||[]).map(function(it,i){
-    return '<tr><td>'+(i+1)+'</td><td>'+it.code+'</td><td>'+(it.name||'')+'</td><td style="text-align:right">'+(it.qty||0)+'</td><td>'+(it.unit||'')+'</td><td style="text-align:right">'+fmtNum(it.price||0)+'</td><td style="text-align:right;font-weight:700">'+fmtNum((it.qty||0)*(it.price||0))+'</td></tr>';
-  }).join('');
-  var w=window.open('','_blank');if(!w)return;
-  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PO '+po.no+'</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:"IBM Plex Sans Thai",Arial,sans-serif;padding:20px;font-size:12px}table{width:100%;border-collapse:collapse}th{background:#1a2332;color:#fff;padding:7px 10px;font-size:11px;text-align:left}td{padding:6px 10px;border-bottom:1px solid #ddd}.hdr{display:flex;justify-content:space-between;margin-bottom:16px;padding-bottom:10px;border-bottom:2px solid #1a2332}.sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:30px;margin-top:40px}.sb{border-top:1px solid #ccc;padding-top:6px;text-align:center;font-size:11px;color:#666}@media print{@page{size:A4;margin:12mm}}</style></head><body><div class="hdr"><div><div style="font-size:18px;font-weight:700">\u25C8 Amigo-MRP</div><div style="font-size:11px;color:#666">Purchase Order</div></div><div style="text-align:right"><div style="font-size:16px;font-weight:700">'+po.no+'</div><div style="font-size:11px;color:#666">'+po.date+'</div></div></div><table><thead><tr><th>#</th><th>\u0E23\u0E2B\u0E31\u0E2A</th><th>\u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</th><th style="text-align:right">\u0E08\u0E33\u0E19\u0E27\u0E19</th><th>\u0E2B\u0E19\u0E48\u0E27\u0E22</th><th style="text-align:right">\u0E23\u0E32\u0E04\u0E32</th><th style="text-align:right">\u0E23\u0E27\u0E21</th></tr></thead><tbody>'+rows+'</tbody></table><div style="text-align:right;margin-top:12px;font-size:16px;font-weight:700">\u0E23\u0E27\u0E21\u0E17\u0E31\u0E49\u0E07\u0E2A\u0E34\u0E49\u0E19: \u0E3F'+fmtNum(po.total||0)+'</div><div class="sign"><div class="sb">\u0E1C\u0E39\u0E49\u0E2A\u0E31\u0E48\u0E07\u0E0B\u0E37\u0E49\u0E2D<br><br><br>(.................)</div><div class="sb">\u0E1C\u0E39\u0E49\u0E2D\u0E19\u0E38\u0E21\u0E31\u0E15\u0E34<br><br><br>(.................)</div><div class="sb">\u0E1C\u0E39\u0E49\u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32<br><br><br>(.................)</div></div><script>setTimeout(function(){window.print();},500);<\/script></body></html>');
-  w.document.close();
+window.processGR = function(poNo){
+  var po=(window.PRs||[]).find(function(p){return p.no===poNo;});
+  if(!po){showToast('\u0E44\u0E21\u0E48\u0E1E\u0E1A PO','error');return;}
+  if(!po.receivedQty) po.receivedQty={};
+  var items=po.items||[], totalRcv=0, totalVal=0;
+  items.forEach(function(it,idx){
+    var el=document.getElementById('gr_'+poNo.replace(/\W/g,'')+'_'+idx);if(!el)return;
+    var qty=parseInt(el.value)||0;
+    var done=po.receivedQty[it.code]||0;
+    var max=(it.qty||0)-done;
+    if(qty>max)qty=max;if(qty<=0)return;
+    po.receivedQty[it.code]=done+qty;
+    totalRcv+=qty;totalVal+=qty*(it.price||0);
+    var item=DB.find(function(d){return d.code===it.code;});
+    if(item){item.oh=(item.oh||0)+qty;item.vol=Math.round(item.oh*(item.price||0));item.editOH=item.oh;}
+    if(typeof logMovement==='function') logMovement({mvtType:'101',mvtDesc:'\u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32 GR',docType:'PO',docId:poNo,code:it.code,qty:qty,unit:it.unit||'',val:qty*(it.price||0)});
+  });
+  var allDone=items.every(function(it){return(po.receivedQty[it.code]||0)>=(it.qty||0);});
+  if(allDone) po.status='received';
+  if(window.autoSave) autoSave();
+  try{if(typeof filterPR==='function')filterPR();}catch(e){}
+  try{if(typeof filterStock==='function')filterStock();}catch(e){}
+  var modal=document.querySelector('.modal-overlay');if(modal)modal.remove();
+  scBeepSuccess();
+  showToast('\u2705 \u0E23\u0E31\u0E1A\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32 '+poNo+': '+totalRcv+' \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23 \u0E3F'+fmtNum(totalVal)+(allDone?' (\u0E04\u0E23\u0E1A)':' (\u0E1A\u0E32\u0E07\u0E2A\u0E48\u0E27\u0E19)'),'success');
+  if(typeof logAudit==='function') logAudit('GR','PO',poNo,'','\u0E23\u0E31\u0E1A '+totalRcv+' items');
 };
 
-window.vendorPortalRefresh = function(){
-  var sel=document.getElementById('vendorPortalSelect');
-  if(sel&&sel.value)vendorPortalLoad(sel.value);
-};
-
-// Populate vendor select dropdown
+// Inject GR button
 setTimeout(function(){
-  var sel=document.getElementById('vendorPortalSelect');
-  if(sel&&sel.options.length<=1){
-    (window.VendorMaster||[]).forEach(function(v){
-      var opt=document.createElement('option');opt.value=v.id||v.code;opt.textContent=(v.code||'')+' \u2014 '+(v.name||'');sel.appendChild(opt);
+  var sec=document.getElementById('sec-receipt');
+  if(sec){var hdr=sec.querySelector('.table-header');
+    if(hdr&&!document.getElementById('grBtn11')){
+      var b=document.createElement('button');b.id='grBtn11';b.className='btn btn-primary btn-sm';
+      b.innerHTML='\u{1F4E5} \u0E23\u0E31\u0E1A\u0E08\u0E32\u0E01 PO';b.onclick=openGoodsReceipt;hdr.appendChild(b);
+    }
+  }
+},1500);
+
+console.log('\u2705 FINAL-PATCH v11 loaded \u2014 Scan+Sound + QR Google API + Label Grid + GR + ERP Fix');
+
+
+</script>
+
+<!-- ╔══════════════════════════════════════════════════════════════════╗
+     ║  BARCODE MODULE — DEFINITIVE FIX v12                           ║
+     ║  แก้ไข: Checkbox หายไป · Preview · Print · Download ครบสมบูรณ์  ║
+     ╚══════════════════════════════════════════════════════════════════╝ -->
+<style id="amigo_bc_v12_css">
+/* ─── ROOT FIX: global appearance:none ทำให้ checkbox/radio หายไป ─── */
+input[type=checkbox]{
+  -webkit-appearance:checkbox!important;
+  -moz-appearance:checkbox!important;
+  appearance:checkbox!important;
+  width:15px!important;height:15px!important;
+  min-width:15px!important;min-height:15px!important;
+  cursor:pointer!important;flex-shrink:0!important;
+  accent-color:var(--accent,#0066cc);
+}
+input[type=radio]{
+  -webkit-appearance:radio!important;
+  -moz-appearance:radio!important;
+  appearance:radio!important;
+  width:15px!important;height:15px!important;
+  min-width:15px!important;min-height:15px!important;
+  cursor:pointer!important;flex-shrink:0!important;
+  accent-color:var(--accent,#0066cc);
+}
+/* Barcode section — labels ต้อง flex ไม่ใช่ block */
+#masterTabBarcode label{
+  display:flex!important;align-items:center!important;gap:8px!important;
+  cursor:pointer!important;text-transform:none!important;letter-spacing:0!important;
+  font-size:12px!important;font-weight:500!important;
+  color:var(--text)!important;padding:3px 0!important;background:transparent!important;
+}
+#masterTabBarcode label[style*="font-weight:600"]{font-weight:600!important}
+/* Grid col buttons */
+.bc-grid-btn{transition:all .15s}
+.bc-grid-btn.active{background:var(--accent,#0066cc)!important;color:#fff!important;border-color:var(--accent,#0066cc)!important}
+</style>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════
+   BARCODE MODULE — DEFINITIVE FINAL REWRITE v12
+   แก้: checkbox หายไป | preview | print | download
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+/* ── Helper: อ่าน _bcSelected จาก closure ของ main IIFE ── */
+function _getSel(){
+  // ใช้ getter ที่ inject เข้า closure ของ main IIFE
+  if(typeof window._getBcSelected==='function') return window._getBcSelected()||[];
+  if(window._bcSelected) return window._bcSelected;
+  return [];
+}
+
+/* ── ขนาดป้าย ── */
+var BC_DIMS={
+  small:      {w:'48mm', h:'24mm',cols:4,bcH:18,qr:22},
+  medium:     {w:'72mm', h:'38mm',cols:3,bcH:26,qr:30},
+  large:      {w:'96mm', h:'58mm',cols:2,bcH:34,qr:38},
+  shelf:      {w:'148mm',h:'42mm',cols:1,bcH:28,qr:30},
+  sticker2x6: {w:'97mm', h:'42mm',cols:2,bcH:22,qr:26},
+  sticker3x10:{w:'63mm', h:'27mm',cols:3,bcH:16,qr:20},
+  single:     {w:'100mm',h:'50mm',cols:1,bcH:36,qr:44}
+};
+
+/* ── QR via Google Charts (ไม่ต้องใช้ library) ── */
+function _qrImgTag(code,sizePx){
+  var s=sizePx||30, s3=s*3;
+  return '<img src="https://chart.googleapis.com/chart?cht=qr&chs='+s3+'x'+s3+
+         '&chl='+encodeURIComponent(code||'')+'&choe=UTF-8" width="'+s+'" height="'+s+
+         '" style="display:block;image-rendering:pixelated;image-rendering:crisp-edges" alt="QR">';
+}
+
+/* ── อ่านค่าตั้งค่า UI ── */
+window.getBcSettings=function(){
+  var type=(document.querySelector('input[name="bcType"]:checked')||{value:'barcode'}).value;
+  var size=(document.getElementById('bcSize')||{value:'medium'}).value;
+  var d;
+  if(size==='custom'){
+    var cw=parseInt((document.getElementById('bcCustomW')||{value:'70'}).value)||70;
+    var ch=parseInt((document.getElementById('bcCustomH')||{value:'40'}).value)||40;
+    var cc=parseInt((document.getElementById('bcCustomCols')||{value:'3'}).value)||3;
+    d={w:cw+'mm',h:ch+'mm',cols:cc,bcH:Math.min(Math.round(ch*.5),40),qr:Math.min(Math.round(ch*.45),50)};
+  }else{d=BC_DIMS[size]||BC_DIMS.medium;}
+  var cg=document.getElementById('bcCustomSizeGroup');
+  if(cg)cg.style.display=size==='custom'?'block':'none';
+  function chk(id){var el=document.getElementById(id);return !!(el&&el.checked);}
+  return{
+    type:type,size:size,dims:d,
+    fontSize:parseInt((document.getElementById('bcFontSize')||{value:'9'}).value)||9,
+    padding:parseInt((document.getElementById('bcPadding')||{value:'4'}).value)||4,
+    fontFamily:(document.getElementById('bcFontFamily')||{value:'Arial,sans-serif'}).value,
+    showCode:chk('bcShowCode'),showName:chk('bcShowName'),showShelf:chk('bcShowShelf'),
+    showGroup:chk('bcShowGroup'),showUnit:chk('bcShowUnit'),showVendor:chk('bcShowVendor')
+  };
+};
+
+/* ── สร้าง HTML ป้ายแต่ละใบ ── */
+window.buildLabelHTML=function(item,cfg){
+  var d=cfg.dims||BC_DIMS.medium,fs=cfg.fontSize||9,pad=cfg.padding||4,ff=cfg.fontFamily||'Arial,sans-serif';
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  var rawCode=String(item.code||'');
+  var code=esc(rawCode);
+  var bcId='bc_'+rawCode.replace(/[^a-z0-9]/gi,'_');
+  var name=esc((item.name||'').substring(0,60));
+  var shelf=esc(item.shelf||item.binLocation||'-');
+  var group=esc(item.itemGroup||item.warehouse||'-');
+  var unit=esc(item.unit||'');
+  var vendor=esc(item.vendorName||'-');
+  var bcH=d.bcH||26, qrSz=d.qr||30;
+
+  var lines=[];
+  if(cfg.showCode)   lines.push('<div style="font-size:'+(fs+2)+'px;font-weight:700;font-family:monospace;letter-spacing:.5px">'+code+'</div>');
+  if(cfg.showName)   lines.push('<div style="font-size:'+fs+'px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+name+'</div>');
+  if(cfg.showShelf)  lines.push('<div style="font-size:'+fs+'px;color:#0055aa">&#x1F4E6; '+shelf+'</div>');
+  if(cfg.showGroup)  lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#6d28d9">'+group+'</div>');
+  if(cfg.showUnit)   lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">&#8250; '+unit+'</div>');
+  if(cfg.showVendor) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">'+vendor+'</div>');
+
+  var bcSvg='<svg id="'+bcId+'" data-bc="'+esc(rawCode)+'" style="max-width:100%;height:'+bcH+'px;display:block;overflow:hidden"></svg>';
+  var qrHtml='<div style="text-align:center;padding:1px 0">'+_qrImgTag(rawCode,qrSz)+'</div>';
+
+  var codeHTML;
+  if(cfg.type==='barcode')      codeHTML=bcSvg;
+  else if(cfg.type==='qr')      codeHTML=qrHtml;
+  else codeHTML='<div style="display:flex;align-items:flex-start;gap:3px">'+bcSvg+'<div style="flex-shrink:0">'+qrHtml+'</div></div>';
+
+  return '<div class="bc-label" data-code="'+esc(rawCode)+'" style="'+
+    'width:'+d.w+';min-height:'+d.h+';border:1px solid #bbb;border-radius:3px;'+
+    'padding:'+pad+'px;box-sizing:border-box;background:#fff;color:#111;'+
+    'font-family:'+ff+';page-break-inside:avoid;break-inside:avoid;overflow:hidden;'+
+    'display:flex;flex-direction:column;gap:2px">'+codeHTML+lines.join('')+'</div>';
+};
+
+/* ── Render JsBarcode SVGs ── */
+function _renderBcs(container,bcH){
+  if(!window.JsBarcode||!container)return;
+  container.querySelectorAll('svg[data-bc]').forEach(function(el){
+    var c=el.getAttribute('data-bc');if(!c)return;
+    try{JsBarcode(el,c,{format:'CODE128',height:bcH||26,displayValue:false,margin:1,lineColor:'#000',background:'#fff'});}
+    catch(e){el.innerHTML='<text x="2" y="14" style="font-size:8px;fill:#c00">'+c+'</text>';}
+  });
+}
+
+/* ── Preview ── */
+window.renderBarcodePreview=function(){
+  var area=document.getElementById('bcPreviewArea');if(!area)return;
+  var cfg=getBcSettings();
+  var sel=_getSel();   // <-- อ่านจาก closure ของ main IIFE
+  var db=window.DB||[];
+
+  if(!sel||!sel.length){
+    area.innerHTML='<div style="text-align:center;color:var(--text3);padding:50px 20px">'+
+      '<div style="font-size:40px;margin-bottom:10px">&#x1F3F7;&#xFE0F;</div>'+
+      '<div style="font-size:13px">เลือกสินค้าทางซ้ายเพื่อดูตัวอย่างป้ายฉลาก</div></div>';
+    return;
+  }
+
+  var codes=sel.slice(0,20),cols=window._bcGridOverride||cfg.dims.cols;
+  var h='<div id="bcPreviewGrid" style="display:grid;grid-template-columns:repeat('+cols+
+        ',1fr);gap:6px;padding:10px;background:#eee;border-radius:6px">';
+  codes.forEach(function(c){
+    var it=db.find(function(i){return i.code===c;});
+    h+=it?buildLabelHTML(it,cfg):
+      '<div style="border:1px dashed #ccc;padding:8px;font-size:10px;color:#999;text-align:center">'+c+'</div>';
+  });
+  h+='</div>';
+  if(sel.length>20)h+='<div style="text-align:center;font-size:11px;color:var(--text3);padding:5px">... อีก '+(sel.length-20)+' รายการ</div>';
+
+  var tl=cfg.type==='barcode'?'Barcode':cfg.type==='qr'?'QR':'Both';
+  h+='<div style="margin-top:8px;padding:8px 12px;background:var(--bg4);border-radius:6px;'+
+     'font-size:11px;color:var(--text2);display:flex;gap:10px;flex-wrap:wrap">'+
+     '<span><b>'+sel.length+'</b> รายการ</span>'+
+     '<span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>'+
+     '<span>'+cfg.fontSize+'px</span>'+
+     '<span>'+cfg.fontFamily.split(',')[0].replace(/'/g,'')+'</span>'+
+     '<span>pad:'+cfg.padding+'</span><span>'+tl+'</span><span>'+cols+' col</span>'+
+     '</div>';
+
+  area.innerHTML=h;
+  var pc=document.getElementById('bcPreviewCount');
+  if(pc)pc.textContent='Preview: '+Math.min(sel.length,20)+' ป้าย (จาก '+sel.length+' รายการ)';
+
+  if(cfg.type==='barcode'||cfg.type==='both')setTimeout(function(){_renderBcs(area,cfg.dims.bcH);},150);
+};
+
+/* ── Build HTML พิมพ์/ดาวน์โหลด ── */
+function _buildPrintHTML(codes,cfg,autoPrint){
+  var cols=cfg.dims.cols,bcH=cfg.dims.bcH||26;
+  var h='<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>Labels - Amigo MRP</title>';
+  h+='<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>';
+  h+='<style>@page{size:A4;margin:'+(cfg.size==='single'?'3mm':'6mm')+'}';
+  h+='*{margin:0;padding:0;box-sizing:border-box}body{font-family:'+cfg.fontFamily+';background:#fff}';
+  h+='.g{display:grid;grid-template-columns:repeat('+cols+',auto);gap:3mm;padding:4mm;justify-content:center}';
+  h+='.bc-label{page-break-inside:avoid;break-inside:avoid;overflow:hidden}';
+  h+='img{image-rendering:pixelated}svg{display:block;overflow:hidden}';
+  h+='.toolbar{padding:8px 12px;background:#1a2332;color:#fff;font-size:12px;font-family:Arial,sans-serif;display:flex;gap:10px;align-items:center}';
+  h+='@media print{.toolbar{display:none}}</style></head><body>';
+  h+='<div class="toolbar">&#x1F3F7;&#xFE0F; <b>Amigo MRP Labels</b> <span>'+codes.length+' ใบ</span>';
+  h+='<span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>';
+  h+='<button onclick="window.print()" style="margin-left:auto;padding:4px 14px;background:#0066cc;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&#x1F5A8; พิมพ์</button>';
+  h+='<button onclick="window.close()" style="padding:4px 10px;background:#555;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&times;</button></div>';
+  h+='<div class="g">';
+  codes.forEach(function(c){
+    var it=(window.DB||[]).find(function(i){return i.code===c;});
+    if(it)h+=buildLabelHTML(it,cfg);
+  });
+  h+='</div>';
+  h+='<script>window.onload=function(){';
+  h+='document.querySelectorAll("svg[data-bc]").forEach(function(el){';
+  h+='var c=el.getAttribute("data-bc");if(!c)return;';
+  h+='try{JsBarcode(el,c,{format:"CODE128",height:'+bcH+',displayValue:false,margin:1,lineColor:"#000",background:"#fff"});}';
+  h+='catch(e){el.innerHTML="<text x=\\"2\\" y=\\"14\\" style=\\"font-size:8px;fill:#c00\\">"+c+"<\/text>";}';
+  h+='});';
+  if(autoPrint!==false)h+='setTimeout(function(){window.print();},900);';
+  h+='};<\/script></body></html>';
+  return h;
+}
+
+/* ── พิมพ์ ── */
+window.bcPrint=function(){
+  var sel=_getSel();
+  if(!sel.length){showToast('\u26A0\uFE0F เลือกสินค้าก่อนพิมพ์','');return;}
+  var cfg=getBcSettings();
+  var w=window.open('','_blank','width=920,height=720,scrollbars=yes,resizable=yes');
+  if(!w){showToast('\u274C Popup ถูกบล็อก \u2014 อนุญาต popup แล้วลองใหม่','error');return;}
+  w.document.open();w.document.write(_buildPrintHTML(sel,cfg,true));w.document.close();
+  if(window.logAudit)logAudit('PRINT','Barcode','','',' Print '+sel.length+' labels');
+};
+
+/* ── ดาวน์โหลด HTML ── */
+window.bcDownload=function(){
+  var sel=_getSel();
+  if(!sel.length){showToast('\u26A0\uFE0F เลือกสินค้าก่อนดาวน์โหลด','');return;}
+  var cfg=getBcSettings();
+  var blob=new Blob([_buildPrintHTML(sel,cfg,false)],{type:'text/html;charset=utf-8'});
+  var a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'amigo-labels-'+new Date().toISOString().slice(0,10)+'.html'});
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){a.remove();URL.revokeObjectURL(a.href);},1000);
+  showToast('\u2705 ดาวน์โหลด '+sel.length+' ป้ายแล้ว','success');
+};
+
+/* ── Save Template ── */
+window.bcSaveTemplate=function(){
+  var c=getBcSettings();
+  var t={type:c.type,size:c.size,fontSize:c.fontSize,padding:c.padding,fontFamily:c.fontFamily,
+    showCode:c.showCode,showName:c.showName,showShelf:c.showShelf,showGroup:c.showGroup,showUnit:c.showUnit,showVendor:c.showVendor};
+  if(c.size==='custom'){
+    t.cW=parseInt((document.getElementById('bcCustomW')||{value:'70'}).value)||70;
+    t.cH=parseInt((document.getElementById('bcCustomH')||{value:'40'}).value)||40;
+    t.cC=parseInt((document.getElementById('bcCustomCols')||{value:'3'}).value)||3;
+  }
+  localStorage.setItem('amigo_bc_tpl',JSON.stringify(t));
+  showToast('\uD83D\uDCBE บันทึก Template แล้ว','success');
+};
+
+/* ── Load Template ── */
+window.bcLoadTemplate=function(){
+  var r=localStorage.getItem('amigo_bc_tpl');if(!r){showToast('ไม่พบ Template','');return;}
+  try{
+    var t=JSON.parse(r);
+    document.querySelectorAll('input[name="bcType"]').forEach(function(el){el.checked=el.value===t.type;});
+    var s=document.getElementById('bcSize');if(s&&t.size)s.value=t.size;
+    var f=document.getElementById('bcFontSize');if(f){f.value=t.fontSize||9;var fv=document.getElementById('bcFontVal');if(fv)fv.textContent=(t.fontSize||9)+'px';}
+    var p=document.getElementById('bcPadding');if(p){p.value=t.padding||4;var pv=document.getElementById('bcPadVal');if(pv)pv.textContent=(t.padding||4)+'px';}
+    var ff=document.getElementById('bcFontFamily');if(ff&&t.fontFamily)ff.value=t.fontFamily;
+    if(t.size==='custom'){
+      var cw=document.getElementById('bcCustomW');if(cw)cw.value=t.cW||70;
+      var ch=document.getElementById('bcCustomH');if(ch)ch.value=t.cH||40;
+      var cc=document.getElementById('bcCustomCols');if(cc)cc.value=t.cC||3;
+    }
+    ['Code','Name','Shelf','Group','Unit','Vendor'].forEach(function(k){
+      var el=document.getElementById('bcShow'+k);
+      if(el&&typeof t['show'+k]==='boolean')el.checked=t['show'+k];
+    });
+    renderBarcodePreview();
+    showToast('\uD83D\uDCC2 โหลด Template แล้ว','success');
+  }catch(e){showToast('\u274C Template error: '+e.message,'error');}
+};
+
+/* ── Grid column buttons (inject ครั้งเดียว) ── */
+(function(){
+  function inject(){
+    if(document.getElementById('bcGridBtns_v12'))return;
+    var sizeEl=document.getElementById('bcSize');if(!sizeEl)return;
+    var parent=sizeEl.closest('.form-group');if(!parent)return;
+    // Remove any old grid button blocks
+    ['bcGridWrap11','bcGridBtns12'].forEach(function(id){var el=document.getElementById(id);if(el)el.remove();});
+    var wrap=document.createElement('div');
+    wrap.id='bcGridBtns_v12';wrap.className='form-group';wrap.style.marginTop='8px';
+    wrap.innerHTML='<label style="font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px">Grid Preview</label>'+
+      '<div style="display:flex;gap:3px">'+
+      [1,2,3,4,5,6].map(function(n){
+        return '<button class="btn btn-secondary btn-sm bc-grid-btn" '+
+          'onclick="document.querySelectorAll(\'.bc-grid-btn\').forEach(function(b){b.classList.remove(\'active\');});this.classList.add(\'active\');window._bcGridOverride='+n+';renderBarcodePreview()" '+
+          'style="flex:1;min-width:0;padding:5px 0;font-size:11px">'+n+'</button>';
+      }).join('')+'</div>';
+    if(parent.nextSibling)parent.parentNode.insertBefore(wrap,parent.nextSibling);
+    else parent.parentNode.appendChild(wrap);
+    sizeEl.addEventListener('change',function(){
+      window._bcGridOverride=null;
+      document.querySelectorAll('.bc-grid-btn').forEach(function(b){b.classList.remove('active');});
+      renderBarcodePreview();
     });
   }
-},1200);
+  setTimeout(inject,800);
+})();
 
-// ─── 7. PACKING LABEL from Vendor Portal ───────────────────────
-window.vpPrintLabels = function(poNo){
-  var po=(window.PRs||[]).find(function(p){return p.no===poNo;});if(!po)return;
-  var cfg=getBcSettings();
-  var h='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Labels '+po.no+'</title>';
-  h+='<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>';
-  h+='<style>@page{margin:5mm}*{margin:0;padding:0;box-sizing:border-box}body{font-family:'+cfg.fontFamily+'}';
-  h+='.g{display:grid;grid-template-columns:repeat('+cfg.dims.cols+',1fr);gap:3px;padding:3px}</style></head><body><div class="g">';
-  (po.items||[]).forEach(function(it){
-    var item=DB.find(function(d){return d.code===it.code;})||it;
-    for(var q=0;q<(it.qty||1);q++) h+=buildLabelHTML(item,cfg);
-  });
-  h+='</div><script>window.onload=function(){document.querySelectorAll("svg[id^=bc_]").forEach(function(el){var c=el.closest(".bc-label").getAttribute("data-code");try{JsBarcode(el,c,{format:"CODE128",height:'+(cfg.dims.bcH||26)+',displayValue:false,margin:1});}catch(e){}});setTimeout(function(){window.print();},600);};<\/script></body></html>';
-  var w=window.open('','_blank');if(!w)return;w.document.write(h);w.document.close();
-};
+console.log('\u2705 Barcode v12 \u2014 _getSel\u2713 Preview\u2713 Print\u2713 Download\u2713 QR\u2713 Template\u2713');
+})();
+</script>
 
-// ─── 8. DASHBOARD CONFIG ───────────────────────────────────────
-if(!window._dashCfg) window._dashCfg=JSON.parse(localStorage.getItem('amigo_dash_config')||'{"widgets":{"kpi":true,"mos":true,"groupTurnover":true,"monthlyChart":true,"abcChart":true}}');
 
-window.openDashboardConfig = function(){
-  var c=window._dashCfg.widgets||{};
-  var items=[
-    {id:'kpi',label:'\u{1F4CA} KPI Cards'},
-    {id:'mos',label:'\u{1F4CA} MOS & Turnover'},
-    {id:'groupTurnover',label:'\u{1F4CA} T/O \u0E15\u0E32\u0E21\u0E01\u0E25\u0E38\u0E48\u0E21\u0E2A\u0E34\u0E19\u0E04\u0E49\u0E32'},
-    {id:'monthlyChart',label:'\u{1F4C8} \u0E1B\u0E23\u0E34\u0E21\u0E32\u0E13\u0E43\u0E0A\u0E49\u0E23\u0E32\u0E22\u0E40\u0E14\u0E37\u0E2D\u0E19'},
-    {id:'abcChart',label:'\u{1F3AF} ABC Classification'},
-    {id:'ropTable',label:'\u26A0\uFE0F \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23 ROP'},
-    {id:'topValue',label:'\u{1F3C6} Top 10 \u0E21\u0E39\u0E25\u0E04\u0E48\u0E32\u0E2A\u0E39\u0E07\u0E2A\u0E38\u0E14'},
-    {id:'topAvg',label:'\u{1F4C8} Top 10 \u0E43\u0E0A\u0E49\u0E2A\u0E39\u0E07\u0E2A\u0E38\u0E14'}
-  ];
-  var h=items.map(function(it){
-    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;cursor:pointer;text-transform:none;letter-spacing:0"><input type="checkbox" '+(c[it.id]!==false?'checked':'')+' onchange="window._dashCfg.widgets.'+it.id+'=this.checked;localStorage.setItem(\'amigo_dash_config\',JSON.stringify(window._dashCfg))" style="width:18px;height:18px"> '+it.label+'</label>';
-  }).join('');
-  var ov=document.createElement('div');ov.className='modal-overlay';ov.onclick=function(e){if(e.target===ov)ov.remove();};
-  ov.innerHTML='<div class="modal modal-sm"><div class="modal-head"><h3>\u2699\uFE0F \u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32\u0E41\u0E14\u0E0A\u0E1A\u0E2D\u0E23\u0E4C\u0E14</h3><button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">\u2715</button></div><div class="modal-body">'+h+'</div><div class="modal-foot"><button class="btn btn-primary" onclick="this.closest(\'.modal-overlay\').remove();try{renderDashboard();}catch(e){}">\u2705 \u0E15\u0E01\u0E25\u0E07</button></div></div>';
-  document.body.appendChild(ov);
-};
+<!-- ╔══════════════════════════════════════════════════════════════════╗
+     ║  AMIGO-MRP v13 PATCH  (ต่อเนื่องจาก v12)                       ║
+     ║  1. QR Code ออฟไลน์ได้ 100%  (cache library + Canvas render)   ║
+     ║  2. Custom Paper Settings  (A4 sticker, custom 2×5 etc.)        ║
+     ║  3. CSV Export/Import Column Match  (header-based mapping)       ║
+     ╚══════════════════════════════════════════════════════════════════╝ -->
+<script id="amigo_v13_patch">
+(function(){
+'use strict';
 
-setTimeout(function(){
-  var ds=document.getElementById('sec-dashboard');
-  if(ds&&!document.getElementById('dCfgV10')){
-    var b=document.createElement('button');b.id='dCfgV10';b.className='btn btn-secondary btn-sm';
-    b.textContent='\u2699\uFE0F \u0E15\u0E31\u0E49\u0E07\u0E04\u0E48\u0E32';b.style.cssText='position:absolute;top:10px;right:10px;z-index:5';
-    b.onclick=openDashboardConfig;ds.style.position='relative';ds.appendChild(b);
+/* ═══════════════════════════════════════════════════════════════════
+   [1] QR CODE — ออนไลน์ + ออฟไลน์ 100%
+   กลไก: โหลด qrcode.min.js จาก CDN → cache ลง localStorage
+         ถัดไปโหลดจาก cache (ออฟไลน์ก็ใช้ได้)
+   ═══════════════════════════════════════════════════════════════════ */
+var QR_CACHE_KEY = 'amigo_qrcode_lib_v153';
+var QR_CACHE_SCRIPT = null;
+
+/* ขั้นที่ 1: ถ้า QRCode ถูกโหลดจาก CDN แล้ว → cache ไว้ให้ popup ใช้ได้ */
+function _cacheQRLibOnce() {
+  if (localStorage.getItem(QR_CACHE_KEY)) {
+    QR_CACHE_SCRIPT = localStorage.getItem(QR_CACHE_KEY);
+    return Promise.resolve(QR_CACHE_SCRIPT);
   }
-},2000);
+  return fetch('https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js')
+    .then(function(r){ return r.ok ? r.text() : null; })
+    .then(function(txt){
+      if (txt && txt.length > 5000) {
+        try { localStorage.setItem(QR_CACHE_KEY, txt); QR_CACHE_SCRIPT = txt; } catch(e){}
+        return txt;
+      }
+      return null;
+    })
+    .catch(function(){ return null; });
+}
 
-console.log('\u2705 FINAL-PATCH v10 loaded \u2014 Responsive + GR + Barcode + Vendor Portal + Packing');
+/* ถ้าไม่มี QRCode ใน window (offline เปิดใหม่) → decode จาก cache */
+function _bootQRFromCache() {
+  if (window.QRCode && typeof window.QRCode.toCanvas === 'function') return true;
+  var s = QR_CACHE_SCRIPT || localStorage.getItem(QR_CACHE_KEY);
+  if (!s) return false;
+  try {
+    var el = document.createElement('script');
+    el.textContent = s;
+    document.head.appendChild(el);
+    return !!(window.QRCode && window.QRCode.toCanvas);
+  } catch(e){ return false; }
+}
+
+/* เรียกตอนโหลดหน้า */
+if (document.readyState === 'complete' || document.readyState === 'interactive') {
+  setTimeout(_cacheQRLibOnce, 1500);
+  setTimeout(_bootQRFromCache, 200);
+} else {
+  document.addEventListener('DOMContentLoaded', function(){
+    setTimeout(_cacheQRLibOnce, 1500);
+    _bootQRFromCache();
+  });
+}
+
+/* Render QR ลง canvas ทั้งหมดใน container */
+window._renderQRs = function(container) {
+  if (!container) return;
+  if (!window.QRCode) _bootQRFromCache();
+  if (!window.QRCode || !window.QRCode.toCanvas) return;
+  container.querySelectorAll('canvas[data-qr]').forEach(function(cv){
+    var data = cv.getAttribute('data-qr');
+    var size = parseInt(cv.getAttribute('data-qr-size')||'80',10) || 80;
+    try {
+      QRCode.toCanvas(cv, data || ' ', {
+        width: size, margin: 1,
+        color: {dark:'#000000', light:'#FFFFFF'},
+        errorCorrectionLevel: 'M'
+      });
+    } catch(e){
+      var ctx = cv.getContext('2d'); if(ctx){ ctx.fillStyle='#eee'; ctx.fillRect(0,0,size,size); ctx.fillStyle='#c00'; ctx.font='10px sans-serif'; ctx.fillText('QR ERR',4,size/2); }
+    }
+  });
+};
+
+/* แทนที่ _qrImgTag เดิม (ใช้ Google API) ด้วย <canvas data-qr=...> */
+window._qrImgTag_v13 = function(code, sizePx) {
+  var s = sizePx || 30;
+  return '<canvas class="qr-cv" data-qr="'+(code||'').replace(/"/g,'&quot;')+'" data-qr-size="'+(s*3)+
+         '" style="width:'+s+'px;height:'+s+'px;display:block;image-rendering:pixelated"></canvas>';
+};
 
 
+/* ═══════════════════════════════════════════════════════════════════
+   [2] CUSTOM PAPER SETTINGS
+   ═══════════════════════════════════════════════════════════════════ */
+var PAPER_KEY = 'amigo_paper_presets_v1';
+function _loadPapers(){
+  try { return JSON.parse(localStorage.getItem(PAPER_KEY) || '[]'); }
+  catch(e){ return []; }
+}
+function _savePapers(list){
+  localStorage.setItem(PAPER_KEY, JSON.stringify(list||[]));
+}
+
+/* dialog */
+window.openPaperSettings = function(editId) {
+  var presets = _loadPapers();
+  var p = editId ? presets.find(function(x){return x.id===editId;}) : null;
+  var isNew = !p;
+  if (isNew) p = {id:'P'+Date.now(),name:'กระดาษใหม่',paperW:169,paperH:223,marginT:8,marginR:4,marginB:8,marginL:4,rows:5,cols:2,labelW:79,labelH:34,gapX:4,gapY:4};
+
+  var ov = document.createElement('div'); ov.className='modal-overlay';
+  ov.onclick = function(e){ if(e.target===ov) ov.remove(); };
+  ov.innerHTML =
+    '<div class="modal" style="max-width:620px">'+
+      '<div class="modal-head"><h3>\u2699\uFE0F ตั้งค่ากระดาษสติกเกอร์</h3>'+
+      '<button class="modal-close" onclick="this.closest(\'.modal-overlay\').remove()">\u2715</button></div>'+
+      '<div class="modal-body" style="padding:16px 18px">'+
+        '<div class="form-group"><label>ชื่อ Preset</label>'+
+        '<input type="text" id="paperName" value="'+p.name+'" style="width:100%"></div>'+
+
+        '<div style="margin-top:12px;padding:10px 12px;background:var(--bg4);border-radius:6px">'+
+          '<div style="font-size:11px;color:var(--text2);text-transform:uppercase;margin-bottom:8px;letter-spacing:.8px">กระดาษ (mm)</div>'+
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+            '<div class="form-group"><label>กว้าง (W)</label><input type="number" id="paperW" value="'+p.paperW+'" min="20" max="600"></div>'+
+            '<div class="form-group"><label>ยาว (H)</label><input type="number" id="paperH" value="'+p.paperH+'" min="20" max="800"></div>'+
+          '</div>'+
+          '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;margin-top:6px">'+
+            '<div class="form-group"><label>ขอบบน</label><input type="number" id="marginT" value="'+p.marginT+'" min="0" max="50"></div>'+
+            '<div class="form-group"><label>ขวา</label><input type="number" id="marginR" value="'+p.marginR+'" min="0" max="50"></div>'+
+            '<div class="form-group"><label>ล่าง</label><input type="number" id="marginB" value="'+p.marginB+'" min="0" max="50"></div>'+
+            '<div class="form-group"><label>ซ้าย</label><input type="number" id="marginL" value="'+p.marginL+'" min="0" max="50"></div>'+
+          '</div>'+
+        '</div>'+
+
+        '<div style="margin-top:12px;padding:10px 12px;background:var(--bg4);border-radius:6px">'+
+          '<div style="font-size:11px;color:var(--text2);text-transform:uppercase;margin-bottom:8px;letter-spacing:.8px">เลย์เอาต์สติกเกอร์</div>'+
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+            '<div class="form-group"><label>จำนวนแถว (Rows)</label><input type="number" id="pRows" value="'+p.rows+'" min="1" max="20"></div>'+
+            '<div class="form-group"><label>จำนวนคอลัมน์ (Cols)</label><input type="number" id="pCols" value="'+p.cols+'" min="1" max="20"></div>'+
+          '</div>'+
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">'+
+            '<div class="form-group"><label>สติกเกอร์ กว้าง (mm)</label><input type="number" id="pLabelW" value="'+p.labelW+'" min="10" max="300" step="0.1"></div>'+
+            '<div class="form-group"><label>ยาว (mm)</label><input type="number" id="pLabelH" value="'+p.labelH+'" min="5" max="300" step="0.1"></div>'+
+          '</div>'+
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px">'+
+            '<div class="form-group"><label>ระยะห่างแนวนอน Gap X (mm)</label><input type="number" id="pGapX" value="'+p.gapX+'" min="0" max="30" step="0.1"></div>'+
+            '<div class="form-group"><label>ระยะห่างแนวตั้ง Gap Y (mm)</label><input type="number" id="pGapY" value="'+p.gapY+'" min="0" max="30" step="0.1"></div>'+
+          '</div>'+
+        '</div>'+
+
+        '<div id="paperCalcInfo" style="margin-top:10px;padding:8px 12px;background:rgba(0,102,204,.08);border-radius:6px;font-size:11px;color:var(--text2);font-family:var(--mono)"></div>'+
+
+      '</div>'+
+      '<div class="modal-foot">'+
+        (editId?'<button class="btn btn-danger" onclick="deletePaperPreset(\''+editId+'\')">\uD83D\uDDD1\uFE0F ลบ</button>':'')+
+        '<button class="btn btn-secondary" onclick="this.closest(\'.modal-overlay\').remove()">ยกเลิก</button>'+
+        '<button class="btn btn-primary" onclick="savePaperPresetFromModal(\''+p.id+'\')">\uD83D\uDCBE บันทึก Preset</button>'+
+      '</div>'+
+    '</div>';
+  document.body.appendChild(ov);
+
+  function updateCalc(){
+    var W=+document.getElementById('paperW').value||0, H=+document.getElementById('paperH').value||0;
+    var mT=+document.getElementById('marginT').value||0, mR=+document.getElementById('marginR').value||0;
+    var mB=+document.getElementById('marginB').value||0, mL=+document.getElementById('marginL').value||0;
+    var rows=+document.getElementById('pRows').value||1, cols=+document.getElementById('pCols').value||1;
+    var lW=+document.getElementById('pLabelW').value||0, lH=+document.getElementById('pLabelH').value||0;
+    var gX=+document.getElementById('pGapX').value||0, gY=+document.getElementById('pGapY').value||0;
+    var usedW = mL + cols*lW + (cols-1)*gX + mR;
+    var usedH = mT + rows*lH + (rows-1)*gY + mB;
+    var fitW = usedW <= W + 0.5, fitH = usedH <= H + 0.5;
+    var info = 'รวมพื้นที่ใช้งาน: '+usedW.toFixed(1)+' \u00D7 '+usedH.toFixed(1)+' mm'+
+               ' / กระดาษ: '+W+' \u00D7 '+H+' mm  \u2192 '+
+               (fitW&&fitH?'<span style="color:var(--accent3);font-weight:700">\u2705 พอดี</span>':'<span style="color:var(--danger);font-weight:700">\u274C เกินขนาดกระดาษ</span>')+
+               '<br>สติกเกอร์รวม: '+(rows*cols)+' ใบ/แผ่น';
+    document.getElementById('paperCalcInfo').innerHTML = info;
+  }
+  setTimeout(updateCalc,50);
+  ['paperW','paperH','marginT','marginR','marginB','marginL','pRows','pCols','pLabelW','pLabelH','pGapX','pGapY'].forEach(function(id){
+    var el=document.getElementById(id); if(el) el.addEventListener('input', updateCalc);
+  });
+};
+
+window.savePaperPresetFromModal = function(id){
+  var p = {
+    id: id,
+    name: (document.getElementById('paperName')||{}).value || 'กระดาษ',
+    paperW:+document.getElementById('paperW').value||169,
+    paperH:+document.getElementById('paperH').value||223,
+    marginT:+document.getElementById('marginT').value||0,
+    marginR:+document.getElementById('marginR').value||0,
+    marginB:+document.getElementById('marginB').value||0,
+    marginL:+document.getElementById('marginL').value||0,
+    rows:+document.getElementById('pRows').value||1,
+    cols:+document.getElementById('pCols').value||1,
+    labelW:+document.getElementById('pLabelW').value||70,
+    labelH:+document.getElementById('pLabelH').value||34,
+    gapX:+document.getElementById('pGapX').value||0,
+    gapY:+document.getElementById('pGapY').value||0
+  };
+  var list = _loadPapers();
+  var ix = list.findIndex(function(x){return x.id===id;});
+  if (ix>=0) list[ix]=p; else list.push(p);
+  _savePapers(list);
+  _refreshPaperSizeOptions();
+  var ov=document.querySelector('.modal-overlay'); if(ov) ov.remove();
+  if (typeof showToast==='function') showToast('\u2705 บันทึก "'+p.name+'" แล้ว','success');
+  // เลือก preset ที่เพิ่งบันทึก
+  var sizeEl=document.getElementById('bcSize');
+  if (sizeEl){ sizeEl.value='paper:'+p.id; if(typeof renderBarcodePreview==='function') renderBarcodePreview(); }
+};
+
+window.deletePaperPreset = function(id){
+  if (!confirm('ลบ Preset นี้?')) return;
+  var list = _loadPapers().filter(function(x){return x.id!==id;});
+  _savePapers(list);
+  _refreshPaperSizeOptions();
+  var ov=document.querySelector('.modal-overlay'); if(ov) ov.remove();
+  if (typeof showToast==='function') showToast('\uD83D\uDDD1\uFE0F ลบ Preset แล้ว','');
+};
+
+/* เติม option "กระดาษที่บันทึก" ใน bcSize dropdown */
+function _refreshPaperSizeOptions(){
+  var sel = document.getElementById('bcSize'); if (!sel) return;
+  // ลบ options กระดาษเดิม
+  [].slice.call(sel.options).forEach(function(o){
+    if (o.value && o.value.indexOf('paper:')===0) sel.removeChild(o);
+  });
+  // ลบ optgroup เดิม
+  var oldGroup = sel.querySelector('optgroup[label="\uD83D\uDCC4 กระดาษที่บันทึก"]');
+  if (oldGroup) oldGroup.remove();
+  var papers = _loadPapers();
+  if (!papers.length) return;
+  var grp = document.createElement('optgroup');
+  grp.label = '\uD83D\uDCC4 กระดาษที่บันทึก';
+  papers.forEach(function(p){
+    var opt = document.createElement('option');
+    opt.value = 'paper:'+p.id;
+    opt.textContent = p.name+' ('+p.paperW+'\u00D7'+p.paperH+'mm, '+p.rows+'\u00D7'+p.cols+')';
+    grp.appendChild(opt);
+  });
+  sel.appendChild(grp);
+}
+
+/* ปุ่ม "ตั้งค่ากระดาษ" + "แก้ไข" ใน barcode section */
+function _injectPaperButtons(){
+  if (document.getElementById('bcPaperBtnGroup')) return;
+  var sizeEl = document.getElementById('bcSize'); if (!sizeEl) return;
+  var parent = sizeEl.closest('.form-group'); if (!parent) return;
+
+  var btnWrap = document.createElement('div');
+  btnWrap.id = 'bcPaperBtnGroup';
+  btnWrap.className = 'form-group';
+  btnWrap.style.marginTop = '6px';
+  btnWrap.innerHTML =
+    '<div style="display:flex;gap:6px">'+
+      '<button class="btn btn-secondary btn-sm" onclick="openPaperSettings()" style="flex:1">\u2795 ตั้งค่ากระดาษใหม่</button>'+
+      '<button class="btn btn-secondary btn-sm" onclick="editCurrentPaperPreset()" id="bcEditPaperBtn" style="flex:1;display:none">\u270F\uFE0F แก้ไข</button>'+
+    '</div>';
+  parent.parentNode.insertBefore(btnWrap, parent.nextSibling);
+
+  sizeEl.addEventListener('change', function(){
+    var show = sizeEl.value.indexOf('paper:')===0;
+    var btn = document.getElementById('bcEditPaperBtn'); if (btn) btn.style.display = show?'inline-flex':'none';
+  });
+}
+
+window.editCurrentPaperPreset = function(){
+  var sel=document.getElementById('bcSize'); if(!sel) return;
+  var v=sel.value; if(v.indexOf('paper:')!==0) return;
+  openPaperSettings(v.substring(6));
+};
+
+/* ═══════════════════════════════════════════════════════════════════
+   [2b] Override getBcSettings + buildLabelHTML + preview + print
+        เพื่อให้รองรับ custom paper + canvas QR
+   ═══════════════════════════════════════════════════════════════════ */
+var BC_DIMS = {
+  small:       {w:'48mm', h:'24mm', cols:4, bcH:18, qr:22},
+  medium:      {w:'72mm', h:'38mm', cols:3, bcH:26, qr:30},
+  large:       {w:'96mm', h:'58mm', cols:2, bcH:34, qr:38},
+  shelf:       {w:'148mm',h:'42mm', cols:1, bcH:28, qr:30},
+  sticker2x6:  {w:'97mm', h:'42mm', cols:2, bcH:22, qr:26},
+  sticker3x10: {w:'63mm', h:'27mm', cols:3, bcH:16, qr:20},
+  single:      {w:'100mm',h:'50mm', cols:1, bcH:36, qr:44}
+};
+
+window.getBcSettings = function(){
+  var type=(document.querySelector('input[name="bcType"]:checked')||{value:'barcode'}).value;
+  var size=(document.getElementById('bcSize')||{value:'medium'}).value;
+  var d, paperPreset=null;
+  if (size.indexOf('paper:')===0) {
+    var pid = size.substring(6);
+    paperPreset = _loadPapers().find(function(x){return x.id===pid;});
+    if (paperPreset) {
+      d = {
+        w: paperPreset.labelW+'mm', h: paperPreset.labelH+'mm',
+        cols: paperPreset.cols,
+        bcH: Math.min(Math.round(paperPreset.labelH*0.5), 40),
+        qr: Math.min(Math.round(paperPreset.labelH*0.5), 50)
+      };
+    } else {
+      d = BC_DIMS.medium; size='medium';
+    }
+  } else if (size==='custom') {
+    var cw=+((document.getElementById('bcCustomW')||{value:'70'}).value)||70;
+    var ch=+((document.getElementById('bcCustomH')||{value:'40'}).value)||40;
+    var cc=+((document.getElementById('bcCustomCols')||{value:'3'}).value)||3;
+    d={w:cw+'mm',h:ch+'mm',cols:cc,bcH:Math.min(Math.round(ch*.5),40),qr:Math.min(Math.round(ch*.45),50)};
+  } else {
+    d = BC_DIMS[size] || BC_DIMS.medium;
+  }
+  var cg=document.getElementById('bcCustomSizeGroup');
+  if(cg) cg.style.display = size==='custom' ? 'block' : 'none';
+
+  function chk(id){var el=document.getElementById(id);return !!(el&&el.checked);}
+  return {
+    type:type, size:size, dims:d, paper:paperPreset,
+    fontSize:parseInt((document.getElementById('bcFontSize')||{value:'9'}).value)||9,
+    padding:parseInt((document.getElementById('bcPadding')||{value:'4'}).value)||4,
+    fontFamily:(document.getElementById('bcFontFamily')||{value:'Arial,sans-serif'}).value,
+    showCode:chk('bcShowCode'),showName:chk('bcShowName'),showShelf:chk('bcShowShelf'),
+    showGroup:chk('bcShowGroup'),showUnit:chk('bcShowUnit'),showVendor:chk('bcShowVendor')
+  };
+};
+
+/* buildLabelHTML ใหม่ — ใช้ canvas QR (rendering ทำภายหลัง) */
+window.buildLabelHTML = function(item, cfg){
+  var d = cfg.dims || BC_DIMS.medium;
+  var fs = cfg.fontSize||9, pad = cfg.padding||4, ff = cfg.fontFamily||'Arial,sans-serif';
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  var rawCode=String(item.code||'');
+  var code=esc(rawCode);
+  var bcId='bc_'+rawCode.replace(/[^a-z0-9]/gi,'_');
+  var name=esc((item.name||'').substring(0,60));
+  var shelf=esc(item.shelf||item.binLocation||'-');
+  var group=esc(item.itemGroup||item.warehouse||'-');
+  var unit=esc(item.unit||'');
+  var vendor=esc(item.vendorName||'-');
+  var bcH=d.bcH||26, qrSz=d.qr||30;
+
+  var lines=[];
+  if(cfg.showCode)   lines.push('<div style="font-size:'+(fs+2)+'px;font-weight:700;font-family:monospace;letter-spacing:.5px">'+code+'</div>');
+  if(cfg.showName)   lines.push('<div style="font-size:'+fs+'px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+name+'</div>');
+  if(cfg.showShelf)  lines.push('<div style="font-size:'+fs+'px;color:#0055aa">&#x1F4E6; '+shelf+'</div>');
+  if(cfg.showGroup)  lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#6d28d9">'+group+'</div>');
+  if(cfg.showUnit)   lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">&#8250; '+unit+'</div>');
+  if(cfg.showVendor) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">'+vendor+'</div>');
+
+  var bcSvg='<svg id="'+bcId+'" data-bc="'+esc(rawCode)+'" style="max-width:100%;height:'+bcH+'px;display:block;overflow:hidden"></svg>';
+  // QR canvas — render ทีหลังด้วย _renderQRs()
+  var qrHtml='<canvas class="qr-cv" data-qr="'+code+'" data-qr-size="'+(qrSz*3)+
+             '" width="'+(qrSz*3)+'" height="'+(qrSz*3)+
+             '" style="width:'+qrSz+'px;height:'+qrSz+'px;display:block;image-rendering:pixelated"></canvas>';
+  var codeHTML;
+  if(cfg.type==='barcode')      codeHTML=bcSvg;
+  else if(cfg.type==='qr')      codeHTML='<div style="text-align:center;padding:1px 0">'+qrHtml+'</div>';
+  else codeHTML='<div style="display:flex;align-items:flex-start;gap:3px">'+bcSvg+'<div style="flex-shrink:0">'+qrHtml+'</div></div>';
+
+  return '<div class="bc-label" data-code="'+esc(rawCode)+'" style="'+
+    'width:'+d.w+';min-height:'+d.h+';border:1px solid #bbb;border-radius:2px;'+
+    'padding:'+pad+'px;box-sizing:border-box;background:#fff;color:#111;'+
+    'font-family:'+ff+';page-break-inside:avoid;break-inside:avoid;overflow:hidden;'+
+    'display:flex;flex-direction:column;gap:2px">'+codeHTML+lines.join('')+'</div>';
+};
+
+function _renderBcs(container, bcH){
+  if(!window.JsBarcode || !container) return;
+  container.querySelectorAll('svg[data-bc]').forEach(function(el){
+    var c=el.getAttribute('data-bc'); if(!c) return;
+    try{JsBarcode(el,c,{format:'CODE128',height:bcH||26,displayValue:false,margin:1,lineColor:'#000',background:'#fff'});}
+    catch(e){el.innerHTML='<text x="2" y="14" style="font-size:8px;fill:#c00">'+c+'</text>';}
+  });
+}
+
+function _getSel(){
+  if(typeof window._getBcSelected==='function') return window._getBcSelected()||[];
+  return window._bcSelected||[];
+}
+
+/* Preview */
+window.renderBarcodePreview = function(){
+  var area=document.getElementById('bcPreviewArea'); if(!area) return;
+  var cfg=getBcSettings(), sel=_getSel(), db=window.DB||[];
+  if(!sel||!sel.length){
+    area.innerHTML='<div style="text-align:center;color:var(--text3);padding:50px 20px">'+
+      '<div style="font-size:40px;margin-bottom:10px">&#x1F3F7;&#xFE0F;</div>'+
+      '<div style="font-size:13px">เลือกสินค้าทางซ้ายเพื่อดูตัวอย่างป้ายฉลาก</div></div>';
+    return;
+  }
+  var codes=sel.slice(0,20), cols=window._bcGridOverride||cfg.dims.cols;
+  var h='<div id="bcPreviewGrid" style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:6px;padding:10px;background:#eee;border-radius:6px">';
+  codes.forEach(function(c){
+    var it=db.find(function(i){return i.code===c;});
+    h+=it?buildLabelHTML(it,cfg):'<div style="border:1px dashed #ccc;padding:8px;font-size:10px;color:#999;text-align:center">'+c+'</div>';
+  });
+  h+='</div>';
+  if(sel.length>20) h+='<div style="text-align:center;font-size:11px;color:var(--text3);padding:5px">... อีก '+(sel.length-20)+' รายการ</div>';
+
+  var tl=cfg.type==='barcode'?'Barcode':cfg.type==='qr'?'QR':'Both';
+  var paperInfo = cfg.paper ? ' | '+cfg.paper.name+' ('+cfg.paper.paperW+'\u00D7'+cfg.paper.paperH+'mm, '+cfg.paper.rows+'\u00D7'+cfg.paper.cols+')' : '';
+  h+='<div style="margin-top:8px;padding:8px 12px;background:var(--bg4);border-radius:6px;font-size:11px;color:var(--text2);display:flex;gap:10px;flex-wrap:wrap">'+
+     '<span><b>'+sel.length+'</b> รายการ</span>'+
+     '<span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>'+
+     '<span>'+cfg.fontSize+'px</span>'+
+     '<span>'+cfg.fontFamily.split(',')[0].replace(/'/g,'')+'</span>'+
+     '<span>pad:'+cfg.padding+'</span>'+
+     '<span>'+tl+'</span>'+
+     '<span>'+cols+' col</span>'+
+     (paperInfo?'<span>'+paperInfo+'</span>':'')+
+     '</div>';
+  area.innerHTML=h;
+  var pc=document.getElementById('bcPreviewCount');
+  if(pc) pc.textContent='Preview: '+Math.min(sel.length,20)+' ป้าย (จาก '+sel.length+' รายการ)';
+
+  if(cfg.type==='barcode'||cfg.type==='both') setTimeout(function(){_renderBcs(area,cfg.dims.bcH);},150);
+  if(cfg.type==='qr'||cfg.type==='both') setTimeout(function(){_renderQRs(area);},200);
+};
+
+/* Build print HTML — รองรับ custom paper + embed QR library text */
+function _buildPrintHTML(codes, cfg, autoPrint){
+  var qrLibText = QR_CACHE_SCRIPT || localStorage.getItem(QR_CACHE_KEY) || '';
+  var paper = cfg.paper;
+  var pageCSS, gridCSS, bodyPadding='0';
+
+  if (paper) {
+    pageCSS = '@page{size:'+paper.paperW+'mm '+paper.paperH+'mm;margin:0}';
+    bodyPadding = paper.marginT+'mm '+paper.marginR+'mm '+paper.marginB+'mm '+paper.marginL+'mm';
+    gridCSS =
+      '.g{display:grid;grid-template-columns:repeat('+paper.cols+','+paper.labelW+'mm);'+
+      'grid-auto-rows:'+paper.labelH+'mm;column-gap:'+paper.gapX+'mm;row-gap:'+paper.gapY+'mm;}'+
+      '.bc-label{width:'+paper.labelW+'mm!important;height:'+paper.labelH+'mm!important;min-height:'+paper.labelH+'mm!important}';
+  } else {
+    pageCSS = '@page{size:A4;margin:'+(cfg.size==='single'?'3mm':'6mm')+'}';
+    gridCSS = '.g{display:grid;grid-template-columns:repeat('+cfg.dims.cols+',auto);gap:3mm;padding:4mm;justify-content:center}';
+  }
+
+  var bcH = cfg.dims.bcH||26;
+  var h='<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>Labels - Amigo MRP</title>';
+  h+='<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>';
+  // Embed QR library ในตัว popup (ทำงานออฟไลน์ได้)
+  if (qrLibText) {
+    h+='<script>'+qrLibText+'<\/script>';
+  } else {
+    h+='<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"><\/script>';
+  }
+  h+='<style>'+pageCSS+
+     '*{margin:0;padding:0;box-sizing:border-box}'+
+     'body{font-family:'+cfg.fontFamily+';background:#fff;padding:'+bodyPadding+'}'+
+     gridCSS+
+     '.bc-label{page-break-inside:avoid;break-inside:avoid;overflow:hidden}'+
+     'svg{display:block;overflow:hidden}canvas{display:block}'+
+     '.toolbar{padding:8px 12px;background:#1a2332;color:#fff;font-size:12px;font-family:Arial,sans-serif;display:flex;gap:10px;align-items:center;position:fixed;top:0;left:0;right:0;z-index:1000}'+
+     'body{padding-top:'+(paper?'calc('+paper.marginT+'mm + 40px)':'44px')+'}'+
+     '@media print{.toolbar{display:none!important}body{padding-top:'+(paper?paper.marginT+'mm':'0')+'!important}}'+
+     '</style></head><body>';
+  h+='<div class="toolbar">&#x1F3F7;&#xFE0F; <b>Amigo MRP Labels</b> <span>'+codes.length+' ใบ</span>';
+  if(paper) h+=' <span>'+paper.name+' ('+paper.paperW+'\u00D7'+paper.paperH+'mm, '+paper.rows+'\u00D7'+paper.cols+')</span>';
+  else h+=' <span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>';
+  h+='<button onclick="window.print()" style="margin-left:auto;padding:4px 14px;background:#0066cc;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&#x1F5A8; พิมพ์</button>';
+  h+='<button onclick="window.close()" style="padding:4px 10px;background:#555;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&times;</button></div>';
+
+  h+='<div class="g">';
+  codes.forEach(function(c){
+    var it=(window.DB||[]).find(function(i){return i.code===c;});
+    if(it) h+=buildLabelHTML(it,cfg);
+  });
+  h+='</div>';
+
+  h+='<script>window.onload=function(){';
+  h+='document.querySelectorAll("svg[data-bc]").forEach(function(el){';
+  h+='var c=el.getAttribute("data-bc");if(!c)return;';
+  h+='try{JsBarcode(el,c,{format:"CODE128",height:'+bcH+',displayValue:false,margin:1,lineColor:"#000",background:"#fff"});}';
+  h+='catch(e){el.innerHTML="<text x=\\"2\\" y=\\"14\\" style=\\"font-size:8px;fill:#c00\\">"+c+"<\/text>";}';
+  h+='});';
+  h+='if(window.QRCode&&window.QRCode.toCanvas){';
+  h+='document.querySelectorAll("canvas[data-qr]").forEach(function(cv){';
+  h+='var data=cv.getAttribute("data-qr");var sz=parseInt(cv.getAttribute("data-qr-size")||"80",10);';
+  h+='try{QRCode.toCanvas(cv,data||" ",{width:sz,margin:1,errorCorrectionLevel:"M"});}catch(e){}';
+  h+='});}';
+  if(autoPrint!==false) h+='setTimeout(function(){window.print();},1000);';
+  h+='};<\/script></body></html>';
+  return h;
+}
+
+window.bcPrint = function(){
+  var sel=_getSel();
+  if(!sel.length){showToast('\u26A0\uFE0F เลือกสินค้าก่อนพิมพ์','');return;}
+  var cfg=getBcSettings();
+  var w=window.open('','_blank','width=920,height=720,scrollbars=yes,resizable=yes');
+  if(!w){showToast('\u274C Popup ถูกบล็อก \u2014 อนุญาต popup แล้วลองใหม่','error');return;}
+  w.document.open(); w.document.write(_buildPrintHTML(sel,cfg,true)); w.document.close();
+  if(window.logAudit) logAudit('PRINT','Barcode','','',' Print '+sel.length+' labels');
+};
+
+window.bcDownload = function(){
+  var sel=_getSel();
+  if(!sel.length){showToast('\u26A0\uFE0F เลือกสินค้าก่อนดาวน์โหลด','');return;}
+  var cfg=getBcSettings();
+  var blob=new Blob([_buildPrintHTML(sel,cfg,false)],{type:'text/html;charset=utf-8'});
+  var a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'amigo-labels-'+new Date().toISOString().slice(0,10)+'.html'});
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){a.remove();URL.revokeObjectURL(a.href);},1000);
+  showToast('\u2705 ดาวน์โหลด '+sel.length+' ป้ายแล้ว','success');
+};
+
+/* setup UI ตอน DOM พร้อม */
+function _setupBcUI(){
+  _refreshPaperSizeOptions();
+  _injectPaperButtons();
+}
+if (document.readyState==='complete'||document.readyState==='interactive') setTimeout(_setupBcUI,900);
+else document.addEventListener('DOMContentLoaded',function(){setTimeout(_setupBcUI,900);});
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   [3] CSV EXPORT/IMPORT — HEADER-BASED (ไม่มีคอลัมน์สลับอีก)
+   
+   หลักการ: Import ใหม่จะ "อ่าน header แล้ว map ตามชื่อ" ไม่ใช่ index
+   ดังนั้นแม้ Export จะสลับคอลัมน์ไป ก็ Import ได้ถูกต้องเสมอ
+   ═══════════════════════════════════════════════════════════════════ */
+
+function _csvRow(arr){
+  return arr.map(function(v){
+    var s=String(v==null?'':v);
+    return (s.indexOf(',')!==-1||s.indexOf('"')!==-1||s.indexOf('\n')!==-1||s.indexOf('\r')!==-1)
+      ? '"'+s.replace(/"/g,'""')+'"' : s;
+  }).join(',');
+}
+function _csvDownload(filename,rows){
+  var content='\uFEFF'+rows.map(function(r){return typeof r==='string'?r:_csvRow(r);}).join('\r\n');
+  var a=Object.assign(document.createElement('a'),{href:URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'})),download:filename});
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){a.remove();URL.revokeObjectURL(a.href);},500);
+}
+function _csvParse(text){
+  text=text.replace(/^\uFEFF/,'');
+  return text.split(/\r?\n/).filter(function(l){return l.trim()!=='';}).map(function(line){
+    var out=[], cur='', q=false;
+    for(var i=0;i<line.length;i++){
+      var c=line[i];
+      if(c==='"'){ if(q&&line[i+1]==='"'){cur+='"';i++;} else {q=!q;} }
+      else if(c===','&&!q){ out.push(cur); cur=''; }
+      else cur+=c;
+    }
+    out.push(cur); return out;
+  });
+}
+
+/* สร้าง header map (normalize: lowercase + strip) */
+function _norm(s){return String(s||'').trim().toLowerCase().replace(/\s+/g,'').replace(/_/g,'');}
+function _buildHeaderMap(headerRow, aliasMap){
+  var map = {};
+  headerRow.forEach(function(h, i){
+    var key = _norm(h);
+    if (!key) return;
+    map[key] = i;
+    // ใส่ alias ที่ map ไปหา key เดียวกัน
+    Object.keys(aliasMap||{}).forEach(function(field){
+      if (aliasMap[field].some(function(a){return _norm(a)===key;})) map[field] = i;
+    });
+  });
+  return map;
+}
+function _col(row, hmap, field){
+  var ix = hmap[_norm(field)];
+  if (ix===undefined) ix = hmap[field];
+  if (ix===undefined || ix<0) return '';
+  return (row[ix]==null?'':String(row[ix])).trim();
+}
+
+/* Aliases — ชื่อหัวคอลัมน์ทั้งไทย/อังกฤษ/เก่า/ใหม่ */
+var MASTER_ALIASES = {
+  'code':        ['code','รหัส','รหัสสินค้า','รหัสสินค้า [ห้ามแก้]','item','itemcode','partno','partnumber'],
+  'name':        ['name','ชื่อ','ชื่อสินค้า','description','itemname'],
+  'unit':        ['unit','หน่วย','uom'],
+  'vendorCode':  ['vendorcode','รหัสvendor','รหัสvendorcode','vendorid'],
+  'vendorName':  ['vendorname','vendor','ชื่อvendor','ผู้ขาย','supplier'],
+  'warehouse':   ['warehouse','คลัง','คลังสินค้า'],
+  'itemGroup':   ['itemgroup','กลุ่มสินค้า','กลุ่ม','group'],
+  'abc':         ['abc','class','คลาส'],
+  'price':       ['price','ราคา','ราคา_หน่วย','unitprice'],
+  'oh':          ['oh','สต๊อก','สต๊อกคงเหลือ','สต๊อกคงเหลือ_oh','onhand','stock','qty'],
+  'avg':         ['avg','avg_เดือน','avgเดือน','average','monthlyavg','averagemonthly'],
+  'leadTime':    ['leadtime','leadtime_วัน','leadtimeวัน','lt'],
+  'moq':         ['moq','minorderqty','minqtyorder'],
+  'safetyStock': ['safetystock','safety_stock','ss'],
+  'reorderQty':  ['reorderqty','reorder_qty','reorderquantity','rop'],
+  'purchGroup':  ['purchgroup','กลุ่มจัดซื้อ','purchasinggroup'],
+  'materialGroup':['materialgroup','กลุ่มวัสดุ'],
+  'currency':    ['currency','สกุลเงิน','ccy'],
+  'procMethod':  ['procmethod','วิธีจัดซื้อ','วิธีจัดซื้อ[rop/minmax/mrp]','method','procurementmethod'],
+  'procType':    ['proctype','ประเภท','ประเภท[buy/make]','type','procurementtype'],
+  'minQty':      ['minqty','min','min_qty','minimum'],
+  'maxQty':      ['maxqty','max','max_qty','maximum'],
+  'note':        ['note','หมายเหตุ','remark','comment']
+};
+
+var STOCK_ALIASES = {
+  'code':  MASTER_ALIASES.code,
+  'name':  MASTER_ALIASES.name,
+  'unit':  MASTER_ALIASES.unit,
+  'oh':    MASTER_ALIASES.oh.concat(['สต๊อกคงเหลือ_oh[แก้ไข]']),
+  'abc':   MASTER_ALIASES.abc,
+  'warehouse': MASTER_ALIASES.warehouse.concat(['vendor']),
+  'price': MASTER_ALIASES.price,
+  'note':  MASTER_ALIASES.note,
+  'procMethod': MASTER_ALIASES.procMethod,
+  'procType':   MASTER_ALIASES.procType,
+  'minQty': MASTER_ALIASES.minQty,
+  'maxQty': MASTER_ALIASES.maxQty
+};
+
+var USAGE_MONTHS_TH = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+var USAGE_MONTHS_EN = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+
+var PO_ALIASES = {
+  'code':   MASTER_ALIASES.code,
+  'name':   MASTER_ALIASES.name,
+  'poNo':   ['pono','เลขที่po','เลขที่po/pr','prno','pr','poref'],
+  'vendor': MASTER_ALIASES.vendorName,
+  'date':   ['วันที่สั่ง','orderdate','podate','date'],
+  'dueDate':['วันส่งมอบ','duedate','deliverydate','due'],
+  'orderQty':['จำนวนสั่ง','orderqty','qty','quantity'],
+  'openQty':['จำนวนคงเหลือ','จำนวนคงเหลือ[แก้ไข]','openqty','remaining','balance'],
+  'price':  MASTER_ALIASES.price,
+  'note':   MASTER_ALIASES.note
+};
+
+/* ── Export CSV — รวมศูนย์ ใช้ header ที่ชัดเจนตรง import ได้ ── */
+window.exportCSV = function(type){
+  var today = new Date().toISOString().slice(0,10);
+  if (type==='stock') {
+    var rows=[['code','name','unit','oh','abc','warehouse','price','procMethod','procType','minQty','maxQty','note']];
+    (window.DB||[]).forEach(function(i){
+      rows.push([i.code,i.name,i.unit,i.oh||0,i.abc||'C',i.warehouse||'',i.price||0,i.procMethod||'ROP',i.procType||'Buy',i.minQty||'',i.maxQty||'',i.note||'']);
+    });
+    _csvDownload('Stock_Balance_'+today+'.csv', rows);
+  } else if (type==='usage') {
+    var months=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+    var rows=[['code','name','unit'].concat(months).concat(['avg','total'])];
+    (window.DB||[]).forEach(function(i){
+      var m = (i.monthly && i.monthly.length===12) ? i.monthly : Array(12).fill(0);
+      rows.push([i.code,i.name,i.unit].concat(m).concat([i.avg||0, i.total||0]));
+    });
+    _csvDownload('Usage_Data_'+today+'.csv', rows);
+  } else if (type==='po') {
+    var rows=[['code','name','poNo','vendor','date','dueDate','orderQty','openQty','price','note']];
+    var open=['approved','ordered'];
+    (window.PRs||[]).forEach(function(pr){
+      if(open.indexOf(pr.status)<0) return;
+      (pr.items||[]).forEach(function(it){
+        var item=(window.DB||[]).find(function(d){return d.code===it.code;})||{};
+        rows.push([it.code,it.name||item.name||'',pr.no||'',it.vendor||item.warehouse||'',pr.date||'',pr.dueDate||'',it.qty||0,it.qty||0,it.price||item.price||0,pr.note||'']);
+      });
+    });
+    if(rows.length===1) rows.push(['IM-00001','ตัวอย่าง','PO-2026-001','Vendor A','01/03/2026','31/03/2026',100,100,250,'ตัวอย่าง — ลบแถวนี้']);
+    _csvDownload('Open_PO_'+today+'.csv', rows);
+  } else if (type==='master') {
+    // ← กลับมาใช้ field name อังกฤษเพียว สั่งตรง field ไม่สลับได้
+    var rows=[['code','name','unit','vendorCode','vendorName','warehouse','itemGroup','abc','price','oh','avg','leadTime','moq','safetyStock','reorderQty','purchGroup','materialGroup','currency','procMethod','procType','minQty','maxQty','note']];
+    (window.DB||[]).forEach(function(i){
+      rows.push([
+        i.code, i.name||'', i.unit||'', i.vendorCode||'', i.vendorName||'', i.warehouse||'',
+        i.itemGroup||'', i.abc||'C', i.price||0, i.oh||0, i.avg||0, i.leadTime||0,
+        i.moq||0, i.safetyStock||0, i.reorderQty||0,
+        i.purchGroup||'', i.materialGroup||'', i.currency||'THB',
+        i.procMethod||'ROP', i.procType||'Buy', i.minQty||'', i.maxQty||'', i.note||''
+      ]);
+    });
+    _csvDownload('Master_Data_'+today+'.csv', rows);
+  }
+  if(typeof showToast==='function') showToast('\u2B07\uFE0F Export CSV ('+type+') เรียบร้อย','success');
+};
+
+/* ── Import CSV — header-based ── */
+window.importCSV = function(type){
+  var input=Object.assign(document.createElement('input'),{type:'file',accept:'.csv,text/csv'});
+  input.onchange=async function(){
+    if(!input.files[0]) return;
+    try{
+      var rows = _csvParse(await input.files[0].text());
+      if (rows.length<2) { showToast('\u274C ไฟล์ว่างหรือไม่มีข้อมูล','error'); return; }
+      var header = rows[0], data = rows.slice(1);
+      var updated=0, added=0, skipped=0, errors=0, log=[];
+
+      if (type==='stock') {
+        var hm = _buildHeaderMap(header, STOCK_ALIASES);
+        if (hm[_norm('code')]===undefined){showToast('\u274C ไม่พบคอลัมน์ code','error');return;}
+        data.forEach(function(r){
+          var code=_col(r,hm,'code'); if(!code){skipped++;return;}
+          var item=(window.DB||[]).find(function(d){return d.code===code;});
+          if(!item){skipped++;return;}
+          var oh=parseFloat(_col(r,hm,'oh'));
+          if(!isNaN(oh)){item.oh=Math.round(oh);item.vol=Math.round(item.oh*(item.price||0));item.editOH=item.oh;}
+          var n=_col(r,hm,'note'); if(n) item.note=n;
+          var pm=_col(r,hm,'procMethod'); if(['ROP','MinMax','MRP'].indexOf(pm)>=0) item.procMethod=pm;
+          var pt=_col(r,hm,'procType'); if(['Buy','Make'].indexOf(pt)>=0) item.procType=pt;
+          var mn=parseInt(_col(r,hm,'minQty')); if(!isNaN(mn)) item.minQty=mn;
+          var mx=parseInt(_col(r,hm,'maxQty')); if(!isNaN(mx)) item.maxQty=mx;
+          updated++;
+        });
+        log.push('\uD83D\uDCE6 Stock: อัปเดต '+updated+' / ข้าม '+skipped);
+
+      } else if (type==='usage') {
+        var hm = _buildHeaderMap(header, {'code':MASTER_ALIASES.code,'avg':MASTER_ALIASES.avg});
+        // หา 12 คอลัมน์เดือน (รองรับทั้งไทย/อังกฤษ)
+        var monthIdx = [];
+        USAGE_MONTHS_TH.forEach(function(m,i){ var ix=hm[_norm(m)]; if(ix===undefined) ix=hm[_norm(USAGE_MONTHS_EN[i])]; monthIdx[i]=(ix===undefined?-1:ix); });
+        data.forEach(function(r){
+          var code=_col(r,hm,'code'); if(!code){skipped++;return;}
+          var item=(window.DB||[]).find(function(d){return d.code===code;});
+          if(!item){skipped++;return;}
+          var m=[], ok=true;
+          for(var i=0;i<12;i++){
+            var ix = monthIdx[i];
+            var v = (ix>=0) ? parseFloat(r[ix]) : NaN;
+            if(isNaN(v)){ok=false;break;}
+            m.push(v);
+          }
+          if(!ok){errors++;return;}
+          item.monthly=m;
+          var a=parseFloat(_col(r,hm,'avg'));
+          item.avg = isNaN(a) ? Math.round((m.reduce(function(s,v){return s+v;},0)/12)*10)/10 : Math.round(a*10)/10;
+          updated++;
+        });
+        log.push('\uD83D\uDCC9 Usage: อัปเดต '+updated+' / ข้าม '+skipped+' / ผิดพลาด '+errors);
+
+      } else if (type==='po') {
+        var hm = _buildHeaderMap(header, PO_ALIASES);
+        var poMap={};
+        data.forEach(function(r){
+          var code=_col(r,hm,'code'), poNo=_col(r,hm,'poNo');
+          var qty=parseFloat(_col(r,hm,'orderQty'));
+          if(!code||!poNo||isNaN(qty)||qty<=0){skipped++;return;}
+          if(!poMap[poNo]) poMap[poNo]={no:poNo,status:'ordered',date:_col(r,hm,'date'),dueDate:_col(r,hm,'dueDate'),note:_col(r,hm,'note'),items:[],total:0,history:[]};
+          var item=(window.DB||[]).find(function(d){return d.code===code;})||{};
+          var price=parseFloat(_col(r,hm,'price'))||item.price||0;
+          poMap[poNo].items.push({code:code,name:item.name||code,unit:item.unit||'',qty:Math.round(qty),price:price,vendor:_col(r,hm,'vendor')});
+          poMap[poNo].total += Math.round(qty)*price;
+          added++;
+        });
+        Object.keys(poMap).forEach(function(k){
+          var po=poMap[k]; po.total=Math.round(po.total);
+          var ex=(window.PRs||[]).findIndex(function(p){return p.no===po.no;});
+          if(ex>=0) window.PRs[ex]=po; else window.PRs.push(po);
+        });
+        log.push('\uD83E\uDDFE PO: นำเข้า '+Object.keys(poMap).length+' PO / ข้าม '+skipped);
+
+      } else if (type==='master') {
+        var hm = _buildHeaderMap(header, MASTER_ALIASES);
+        if (hm[_norm('code')]===undefined){showToast('\u274C ไม่พบคอลัมน์ code','error');return;}
+        data.forEach(function(r){
+          var code=_col(r,hm,'code'); if(!code){skipped++;return;}
+          var item=(window.DB||[]).find(function(d){return d.code===code;});
+          var isNew=!item;
+          if(isNew){ item={code:code,monthly:Array(12).fill(0)}; (window.DB||[]).push(item); }
+          function setStr(f){var v=_col(r,hm,f); if(v) item[f]=v;}
+          function setNum(f,p){var v=_col(r,hm,f); if(v!==''){var n=(p||parseFloat)(v); if(!isNaN(n)) item[f]=n;}}
+          setStr('name'); setStr('unit'); setStr('vendorCode'); setStr('vendorName');
+          setStr('warehouse'); setStr('itemGroup'); setStr('purchGroup'); setStr('materialGroup');
+          setStr('currency'); setStr('note');
+          var abc=_col(r,hm,'abc').toUpperCase();
+          if (['A','B','C','D'].indexOf(abc)>=0) item.abc=abc;
+          setNum('price',parseFloat); setNum('oh',parseInt);
+          setNum('avg',parseFloat); setNum('leadTime',parseFloat);
+          setNum('moq',parseInt); setNum('safetyStock',parseInt); setNum('reorderQty',parseInt);
+          setNum('minQty',parseInt); setNum('maxQty',parseInt);
+          var pm=_col(r,hm,'procMethod'); if(['ROP','MinMax','MRP'].indexOf(pm)>=0) item.procMethod=pm;
+          var pt=_col(r,hm,'procType'); if(['Buy','Make'].indexOf(pt)>=0) item.procType=pt;
+          if(!item.warehouse) item.warehouse=item.vendorName||item.vendorCode||'';
+          item.vol=Math.round((item.oh||0)*(item.price||0));
+          if(isNew) added++; else updated++;
+        });
+        log.push('\uD83D\uDDC2\uFE0F Master: เพิ่ม '+added+' / อัปเดต '+updated+' / ข้าม '+skipped);
+      }
+
+      if (typeof applyItemGroupsToDB==='function') try{applyItemGroupsToDB();}catch(e){}
+      if (typeof persistAll==='function') await persistAll();
+      else if (typeof autoSave==='function') autoSave();
+      if (window.reRenderAll) reRenderAll();
+      if (typeof filterMaster==='function') filterMaster();
+
+      var box=document.getElementById('importResultBox'), logEl=document.getElementById('importResultLog');
+      if (box&&logEl) { logEl.innerHTML=log.join('<br>'); box.style.display='block'; }
+      showToast('\u2705 '+log[0],'success');
+    } catch(err) {
+      showToast('\u274C Import error: '+err.message,'error');
+    }
+  };
+  input.click();
+};
+
+/* ── Fix exportMasterCSV + importMasterCSV — ให้ตรงกันด้วย header ── */
+window.exportMasterCSV = function(){
+  window.exportCSV('master');
+};
+window.importMasterCSV = function(){
+  window.importCSV('master');
+};
+
+/* ── Vendor CSV fix (escape bug แก้แล้วในไฟล์หลัก + รองรับ header) ── */
+window.exportVendorCSV = function(){
+  var rows=[['code','name','category','taxId','contact','phone','payTerms','status']];
+  (window.VendorMaster||[]).forEach(function(v){
+    rows.push([v.code,v.name,v.category||'',v.taxId||'',v.contact||'',v.phone||'','Net '+(v.payTerms||30),v.status||'active']);
+  });
+  _csvDownload('Vendors_'+new Date().toISOString().slice(0,10)+'.csv', rows);
+  showToast('\u2705 Export Vendor เรียบร้อย ('+(window.VendorMaster||[]).length+' ราย)','success');
+};
+
+console.log('\u2705 v13 patch loaded \u2014 QR\u2713 CustomPaper\u2713 CSV-HeaderMap\u2713');
+})();
+</script>
+
+<!-- ╔══════════════════════════════════════════════════════════════════╗
+     ║  AMIGO-MRP v14 PATCH — QR BULLETPROOF                           ║
+     ║  • โหลด library 3 CDN + localStorage cache                       ║
+     ║  • Retry จนกว่า library จะพร้อม (สูงสุด 8 วิ)                    ║
+     ║  • ใช้ toDataURL + <img> แทน canvas (สีไม่หาย ขนาดตรง)          ║
+     ║  • มี visual fallback ถ้าล้มเหลวจริงๆ                           ║
+     ╚══════════════════════════════════════════════════════════════════╝ -->
+<script id="amigo_v14_qr_patch">
+(function(){
+'use strict';
+
+var QR_KEY = 'amigo_qrcode_lib_v153';
+var QR_URLS = [
+  'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js',
+  'https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js'
+];
+var QR_BOOT_PROMISE = null;
+var QR_LIB_TEXT = null;
+
+function _hasQR(){ return !!(window.QRCode && (window.QRCode.toDataURL || window.QRCode.toCanvas)); }
+
+function _injectScriptText(txt){
+  try {
+    var s = document.createElement('script'); s.text = txt;
+    document.head.appendChild(s);
+    return _hasQR();
+  } catch(e){ return false; }
+}
+
+/* Boot: localStorage → fetch fallback chain */
+function _bootQR(){
+  if (QR_BOOT_PROMISE) return QR_BOOT_PROMISE;
+  QR_BOOT_PROMISE = new Promise(function(resolve){
+    if (_hasQR()) { console.log('✓ QRCode lib already loaded'); return resolve(true); }
+    // Try localStorage cache first
+    try {
+      var cached = QR_LIB_TEXT || localStorage.getItem(QR_KEY);
+      if (cached && cached.length > 5000 && _injectScriptText(cached)) {
+        QR_LIB_TEXT = cached;
+        console.log('✓ QRCode lib loaded from cache ('+cached.length+' bytes)');
+        return resolve(true);
+      }
+    } catch(e){}
+    // Wait briefly for existing <script> tag to finish
+    var waited = 0;
+    (function waitExisting(){
+      if (_hasQR()) {
+        console.log('✓ QRCode lib loaded from <script> tag');
+        // Cache the lib via fetch now that we know a CDN works
+        setTimeout(function(){
+          for (var i=0;i<QR_URLS.length;i++){
+            (function(url){
+              fetch(url).then(function(r){return r.ok?r.text():null;}).then(function(txt){
+                if (txt && txt.length>5000) { try { localStorage.setItem(QR_KEY, txt); QR_LIB_TEXT = txt; }catch(e){} }
+              }).catch(function(){});
+            })(QR_URLS[i]);
+          }
+        }, 100);
+        return resolve(true);
+      }
+      waited += 100;
+      if (waited < 2500) { setTimeout(waitExisting, 100); return; }
+      // Fetch-based fallback through all CDNs
+      var i = 0;
+      (function nextUrl(){
+        if (i >= QR_URLS.length) {
+          console.error('✗ QRCode lib: all CDNs failed');
+          return resolve(false);
+        }
+        var url = QR_URLS[i++];
+        fetch(url, {mode:'cors'}).then(function(r){
+          if (!r.ok) throw new Error('HTTP '+r.status);
+          return r.text();
+        }).then(function(txt){
+          if (!txt || txt.length < 5000) throw new Error('invalid');
+          if (_injectScriptText(txt)) {
+            QR_LIB_TEXT = txt;
+            try { localStorage.setItem(QR_KEY, txt); } catch(e){}
+            console.log('✓ QRCode lib fetched from '+url);
+            resolve(true);
+          } else throw new Error('API missing');
+        }).catch(function(err){
+          console.warn('QR CDN '+url+' failed:', err.message);
+          nextUrl();
+        });
+      })();
+    })();
+  });
+  return QR_BOOT_PROMISE;
+}
+
+/* Kick off boot immediately */
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _bootQR);
+else setTimeout(_bootQR, 100);
+
+/* Visual fallback when no library available */
+function _drawQRFallback(el, text, size){
+  if (el.tagName === 'IMG') {
+    // use online QR service as last resort (api.qrserver.com is more reliable than Google Charts)
+    el.src = 'https://api.qrserver.com/v1/create-qr-code/?data=' + encodeURIComponent(text) + '&size=' + size + 'x' + size + '&margin=2';
+    el.onerror = function(){
+      // If even that fails, draw text via data URL placeholder
+      var c = document.createElement('canvas'); c.width = size; c.height = size;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle='#fff'; ctx.fillRect(0,0,size,size);
+      ctx.fillStyle='#111'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.font='bold '+(size/6)+'px monospace'; ctx.fillText('QR', size/2, size/2-size/8);
+      ctx.font=(size/10)+'px sans-serif';
+      ctx.fillText((text||'').substring(0,10), size/2, size/2+size/6);
+      el.src = c.toDataURL();
+      el.onerror = null;
+    };
+  } else {
+    var ctx = el.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle='#fff'; ctx.fillRect(0,0,el.width,el.height);
+      ctx.fillStyle='#111'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.font='bold '+(el.width/6)+'px monospace'; ctx.fillText('QR', el.width/2, el.height/2-el.width/8);
+      ctx.font=(el.width/10)+'px sans-serif';
+      ctx.fillText((text||'').substring(0,10), el.width/2, el.height/2+el.height/6);
+    }
+  }
+}
+
+/* Main render function — override v13 */
+window._renderQRs = function(container){
+  if (!container) return;
+  var targets = container.querySelectorAll('[data-qr]');
+  if (!targets.length) return;
+
+  _bootQR().then(function(ok){
+    targets.forEach(function(el){
+      var text = el.getAttribute('data-qr') || ' ';
+      var size = parseInt(el.getAttribute('data-qr-size')||'90',10) || 90;
+
+      if (!ok || !_hasQR()) {
+        _drawQRFallback(el, text, size);
+        return;
+      }
+
+      try {
+        if (el.tagName === 'IMG') {
+          if (window.QRCode && window.QRCode.toDataURL) {
+            QRCode.toDataURL(text, {
+              width: size, margin: 1, errorCorrectionLevel: 'M',
+              color: {dark:'#000000', light:'#FFFFFF'}
+            }, function(err, url){
+              if (err || !url) { _drawQRFallback(el, text, size); return; }
+              el.src = url;
+            });
+          } else {
+            _drawQRFallback(el, text, size);
+          }
+        } else if (el.tagName === 'CANVAS') {
+          if (window.QRCode && window.QRCode.toCanvas) {
+            QRCode.toCanvas(el, text, {
+              width: size, margin: 1, errorCorrectionLevel: 'M',
+              color: {dark:'#000000', light:'#FFFFFF'}
+            }, function(err){
+              if (err) { console.warn('toCanvas err:', err); _drawQRFallback(el, text, size); }
+            });
+          } else if (window.QRCode && window.QRCode.toDataURL) {
+            // Convert canvas → img via dataURL
+            QRCode.toDataURL(text, {width:size,margin:1}, function(err, url){
+              if (err || !url) { _drawQRFallback(el, text, size); return; }
+              var img = new Image();
+              img.onload = function(){
+                var ctx = el.getContext('2d');
+                if (ctx) { ctx.clearRect(0,0,el.width,el.height); ctx.drawImage(img,0,0,el.width,el.height); }
+              };
+              img.src = url;
+            });
+          } else {
+            _drawQRFallback(el, text, size);
+          }
+        }
+      } catch(e){
+        console.warn('QR render exc:', e);
+        _drawQRFallback(el, text, size);
+      }
+    });
+  });
+};
+
+/* Override buildLabelHTML — เปลี่ยน canvas → img (มั่นใจได้กว่า) */
+var _v14_BC_DIMS = {
+  small:       {w:'48mm', h:'24mm', cols:4, bcH:18, qr:22},
+  medium:      {w:'72mm', h:'38mm', cols:3, bcH:26, qr:30},
+  large:       {w:'96mm', h:'58mm', cols:2, bcH:34, qr:38},
+  shelf:       {w:'148mm',h:'42mm', cols:1, bcH:28, qr:30},
+  sticker2x6:  {w:'97mm', h:'42mm', cols:2, bcH:22, qr:26},
+  sticker3x10: {w:'63mm', h:'27mm', cols:3, bcH:16, qr:20},
+  single:      {w:'100mm',h:'50mm', cols:1, bcH:36, qr:44}
+};
+
+window.buildLabelHTML = function(item, cfg){
+  var d = cfg.dims || _v14_BC_DIMS.medium;
+  var fs = cfg.fontSize||9, pad = cfg.padding||4, ff = cfg.fontFamily||'Arial,sans-serif';
+  function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+  var rawCode=String(item.code||'');
+  var code=esc(rawCode);
+  var bcId='bc_'+rawCode.replace(/[^a-z0-9]/gi,'_');
+  var name=esc((item.name||'').substring(0,60));
+  var shelf=esc(item.shelf||item.binLocation||'-');
+  var group=esc(item.itemGroup||item.warehouse||'-');
+  var unit=esc(item.unit||'');
+  var vendor=esc(item.vendorName||'-');
+  var bcH=d.bcH||26, qrSz=d.qr||30;
+  // QR size in DOM - use larger pixel size for image quality
+  var qrPx = Math.round(qrSz*3.78); // mm→px approx
+
+  var lines=[];
+  if(cfg.showCode)   lines.push('<div style="font-size:'+(fs+2)+'px;font-weight:700;font-family:monospace;letter-spacing:.5px">'+code+'</div>');
+  if(cfg.showName)   lines.push('<div style="font-size:'+fs+'px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+name+'</div>');
+  if(cfg.showShelf)  lines.push('<div style="font-size:'+fs+'px;color:#0055aa">&#x1F4E6; '+shelf+'</div>');
+  if(cfg.showGroup)  lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#6d28d9">'+group+'</div>');
+  if(cfg.showUnit)   lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">&#8250; '+unit+'</div>');
+  if(cfg.showVendor) lines.push('<div style="font-size:'+(fs>7?fs-1:fs)+'px;color:#555">'+vendor+'</div>');
+
+  var bcSvg='<svg id="'+bcId+'" data-bc="'+esc(rawCode)+'" style="max-width:100%;height:'+bcH+'px;display:block;overflow:hidden"></svg>';
+  // IMPORTANT: ใช้ <img> + data-qr → _renderQRs จะใส่ src ผ่าน toDataURL
+  // เริ่มต้นโชว์ placeholder ว่า "กำลังโหลด QR…"
+  var qrPlaceholderSvg = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="'+qrPx+'" height="'+qrPx+'" viewBox="0 0 100 100">'+
+    '<rect width="100" height="100" fill="#f5f5f5"/>'+
+    '<text x="50" y="50" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="10" fill="#999">QR…</text>'+
+    '</svg>'
+  );
+  var qrHtml = '<img class="qr-img" alt="QR" src="'+qrPlaceholderSvg+'"'+
+               ' data-qr="'+code+'" data-qr-size="'+qrPx+'"'+
+               ' style="width:'+qrSz+'mm;height:'+qrSz+'mm;max-width:100%;max-height:'+qrSz+'mm;display:block;object-fit:contain;image-rendering:pixelated">';
+
+  var codeHTML;
+  if(cfg.type==='barcode') codeHTML = bcSvg;
+  else if(cfg.type==='qr') codeHTML = '<div style="display:flex;justify-content:center;padding:1px 0">'+qrHtml+'</div>';
+  else codeHTML = '<div style="display:flex;align-items:flex-start;gap:4px">'+bcSvg+'<div style="flex-shrink:0">'+qrHtml+'</div></div>';
+
+  return '<div class="bc-label" data-code="'+esc(rawCode)+'" style="'+
+    'width:'+d.w+';min-height:'+d.h+';border:1px solid #bbb;border-radius:2px;'+
+    'padding:'+pad+'px;box-sizing:border-box;background:#fff;color:#111;'+
+    'font-family:'+ff+';page-break-inside:avoid;break-inside:avoid;overflow:hidden;'+
+    'display:flex;flex-direction:column;gap:2px">'+codeHTML+lines.join('')+'</div>';
+};
+
+/* Override renderBarcodePreview to ensure _renderQRs is called after img elements are in DOM */
+function _getSel(){
+  if(typeof window._getBcSelected==='function') return window._getBcSelected()||[];
+  return window._bcSelected||[];
+}
+
+function _renderBcs(container, bcH){
+  if(!window.JsBarcode || !container) return;
+  container.querySelectorAll('svg[data-bc]').forEach(function(el){
+    var c=el.getAttribute('data-bc'); if(!c) return;
+    try{JsBarcode(el,c,{format:'CODE128',height:bcH||26,displayValue:false,margin:1,lineColor:'#000',background:'#fff'});}
+    catch(e){el.innerHTML='<text x="2" y="14" style="font-size:8px;fill:#c00">'+c+'</text>';}
+  });
+}
+
+window.renderBarcodePreview = function(){
+  var area=document.getElementById('bcPreviewArea'); if(!area) return;
+  var cfg=(typeof getBcSettings==='function')?getBcSettings():{type:'barcode',dims:_v14_BC_DIMS.medium,fontSize:9,padding:4,fontFamily:'Arial,sans-serif',showCode:1,showName:1,showShelf:1,showGroup:0,showUnit:0,showVendor:0};
+  var sel=_getSel(), db=window.DB||[];
+  if(!sel||!sel.length){
+    area.innerHTML='<div style="text-align:center;color:var(--text3);padding:50px 20px">'+
+      '<div style="font-size:40px;margin-bottom:10px">&#x1F3F7;&#xFE0F;</div>'+
+      '<div style="font-size:13px">เลือกสินค้าทางซ้ายเพื่อดูตัวอย่างป้ายฉลาก</div></div>';
+    return;
+  }
+  var codes=sel.slice(0,20), cols=window._bcGridOverride||cfg.dims.cols;
+  var h='<div id="bcPreviewGrid" style="display:grid;grid-template-columns:repeat('+cols+',1fr);gap:6px;padding:10px;background:#eee;border-radius:6px">';
+  codes.forEach(function(c){
+    var it=db.find(function(i){return i.code===c;});
+    h+=it?buildLabelHTML(it,cfg):'<div style="border:1px dashed #ccc;padding:8px;font-size:10px;color:#999;text-align:center">'+c+'</div>';
+  });
+  h+='</div>';
+  if(sel.length>20) h+='<div style="text-align:center;font-size:11px;color:var(--text3);padding:5px">... อีก '+(sel.length-20)+' รายการ</div>';
+  var tl=cfg.type==='barcode'?'Barcode':cfg.type==='qr'?'QR':'Both';
+  var paperInfo=cfg.paper?' | '+cfg.paper.name+' ('+cfg.paper.paperW+'\u00D7'+cfg.paper.paperH+'mm)':'';
+  h+='<div style="margin-top:8px;padding:8px 12px;background:var(--bg4);border-radius:6px;font-size:11px;color:var(--text2);display:flex;gap:10px;flex-wrap:wrap">'+
+     '<span><b>'+sel.length+'</b> รายการ</span>'+
+     '<span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>'+
+     '<span>'+cfg.fontSize+'px</span>'+
+     '<span>'+tl+'</span>'+
+     '<span>'+cols+' col</span>'+
+     (paperInfo?'<span>'+paperInfo+'</span>':'')+
+     '</div>';
+  area.innerHTML=h;
+  var pc=document.getElementById('bcPreviewCount');
+  if(pc) pc.textContent='Preview: '+Math.min(sel.length,20)+' ป้าย (จาก '+sel.length+' รายการ)';
+
+  /* Render barcode svg */
+  if(cfg.type==='barcode'||cfg.type==='both') setTimeout(function(){_renderBcs(area,cfg.dims.bcH);},120);
+  /* Render QR images */
+  if(cfg.type==='qr'||cfg.type==='both') setTimeout(function(){_renderQRs(area);},100);
+};
+
+/* v15 — bcPrint/bcDownload bulletproof via window.opener fallback */
+function _papLoad(){
+  try { return JSON.parse(localStorage.getItem('amigo_paper_presets_v1') || '[]'); }
+  catch(e){ return []; }
+}
+
+/* Eager prefetch: เริ่มดาวน์โหลด library ทันทีที่ v14 โหลด */
+var QR_PREFETCH = null;
+function _startPrefetch(){
+  if (QR_PREFETCH) return QR_PREFETCH;
+  QR_PREFETCH = new Promise(function(resolve){
+    // 1. ถ้า localStorage มี cache อยู่แล้ว ใช้เลย
+    try {
+      var cached = localStorage.getItem(QR_KEY);
+      if (cached && cached.length > 5000) { QR_LIB_TEXT = cached; return resolve(cached); }
+    } catch(e){}
+    // 2. Fetch จาก CDN (ลองทั้ง 3 แบบ parallel)
+    var done = false;
+    QR_URLS.forEach(function(url){
+      fetch(url, {mode:'cors'}).then(function(r){
+        if (!r.ok) throw new Error();
+        return r.text();
+      }).then(function(txt){
+        if (done) return;
+        if (txt && txt.length > 5000 && txt.indexOf('QRCode') !== -1) {
+          done = true;
+          QR_LIB_TEXT = txt;
+          try { localStorage.setItem(QR_KEY, txt); } catch(e){}
+          resolve(txt);
+        }
+      }).catch(function(){});
+    });
+    // Timeout guard
+    setTimeout(function(){ if(!done) resolve(null); }, 5000);
+  });
+  return QR_PREFETCH;
+}
+_startPrefetch(); // start immediately
+
+function _buildPrintHTML_v15(codes, cfg, autoPrint, qrLibText){
+  var paper = cfg.paper;
+  var pageCSS, gridCSS, bodyPadding='0';
+
+  if (paper) {
+    pageCSS = '@page{size:'+paper.paperW+'mm '+paper.paperH+'mm;margin:0}';
+    bodyPadding = paper.marginT+'mm '+paper.marginR+'mm '+paper.marginB+'mm '+paper.marginL+'mm';
+    gridCSS =
+      '.g{display:grid;grid-template-columns:repeat('+paper.cols+','+paper.labelW+'mm);'+
+      'grid-auto-rows:'+paper.labelH+'mm;column-gap:'+paper.gapX+'mm;row-gap:'+paper.gapY+'mm}'+
+      '.bc-label{width:'+paper.labelW+'mm!important;height:'+paper.labelH+'mm!important;min-height:'+paper.labelH+'mm!important}';
+  } else {
+    pageCSS = '@page{size:A4;margin:'+(cfg.size==='single'?'3mm':'6mm')+'}';
+    gridCSS = '.g{display:grid;grid-template-columns:repeat('+cfg.dims.cols+',auto);gap:3mm;padding:4mm;justify-content:center}';
+  }
+
+  var bcH = cfg.dims.bcH||26;
+  var h='<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>Labels - Amigo MRP</title>';
+  // JsBarcode — ฝัง CDN + fallback chain
+  h+='<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" onerror="this.onerror=function(){this.src=\'https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js\'};this.src=\'https://unpkg.com/jsbarcode@3.11.6/dist/JsBarcode.all.min.js\'"><\/script>';
+  // QR library — ฝังโค้ดในตัว popup ถ้ามีใน cache
+  if (qrLibText && qrLibText.length > 5000) {
+    h+='<script>/*QRCode lib embedded*/'+qrLibText+'<\/script>';
+  } else {
+    h+='<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js" onerror="this.onerror=function(){this.src=\'https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.3/qrcode.min.js\'};this.src=\'https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js\'"><\/script>';
+  }
+  h+='<style>'+pageCSS+
+     '*{margin:0;padding:0;box-sizing:border-box}'+
+     'body{font-family:'+cfg.fontFamily+';background:#fff;padding:'+bodyPadding+'}'+
+     gridCSS+
+     '.bc-label{page-break-inside:avoid;break-inside:avoid;overflow:hidden}'+
+     'svg{display:block;overflow:hidden}img{display:block}'+
+     '.toolbar{padding:8px 12px;background:#1a2332;color:#fff;font-size:12px;font-family:Arial,sans-serif;display:flex;gap:10px;align-items:center;position:fixed;top:0;left:0;right:0;z-index:1000}'+
+     '#loadStatus{padding:3px 8px;background:#f59e0b;color:#fff;border-radius:3px;font-size:11px}'+
+     'body{padding-top:'+(paper?'calc('+paper.marginT+'mm + 40px)':'44px')+'}'+
+     '@media print{.toolbar{display:none!important}body{padding-top:'+(paper?paper.marginT+'mm':'0')+'!important}}'+
+     '</style></head><body>';
+  h+='<div class="toolbar">&#x1F3F7;&#xFE0F; <b>Amigo MRP Labels</b> <span>'+codes.length+' ใบ</span>';
+  if(paper) h+=' <span>'+paper.name+' ('+paper.paperW+'\u00D7'+paper.paperH+'mm, '+paper.rows+'\u00D7'+paper.cols+')</span>';
+  else h+=' <span>'+cfg.dims.w+' &times; '+cfg.dims.h+'</span>';
+  h+='<span id="loadStatus">กำลังสร้าง QR…</span>';
+  h+='<button onclick="window.print()" style="margin-left:auto;padding:4px 14px;background:#0066cc;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&#x1F5A8; พิมพ์</button>';
+  h+='<button onclick="window.close()" style="padding:4px 10px;background:#555;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px">&times;</button></div>';
+
+  h+='<div class="g">';
+  codes.forEach(function(c){
+    var it=(window.DB||[]).find(function(i){return i.code===c;});
+    if(it) h+=buildLabelHTML(it,cfg);
+  });
+  h+='</div>';
+
+  /* ═══════════════════════════════════════════════════════════
+     SCRIPT IN POPUP — ใช้ library ของ opener เป็น fallback
+     ═══════════════════════════════════════════════════════════ */
+  h+='<script>\n';
+  h+='(function(){\n';
+  h+='"use strict";\n';
+  h+='var autoPrint = '+(autoPrint!==false?'true':'false')+';\n';
+  h+='\n';
+  h+='/* หา library: ของ popup → opener → fallback */\n';
+  h+='function getLibs(){\n';
+  h+='  var QR = window.QRCode, JB = window.JsBarcode;\n';
+  h+='  try { if (!QR && window.opener && !window.opener.closed && window.opener.QRCode) QR = window.opener.QRCode; } catch(e){}\n';
+  h+='  try { if (!JB && window.opener && !window.opener.closed && window.opener.JsBarcode) JB = window.opener.JsBarcode; } catch(e){}\n';
+  h+='  return {QR:QR, JB:JB};\n';
+  h+='}\n';
+  h+='\n';
+  h+='function setStatus(msg, ok){\n';
+  h+='  var el = document.getElementById("loadStatus");\n';
+  h+='  if (el) { el.textContent = msg; el.style.background = ok===true?"#10b981":(ok===false?"#dc2626":"#f59e0b"); }\n';
+  h+='}\n';
+  h+='\n';
+  h+='function waitLibs(cb, maxTries){\n';
+  h+='  maxTries = maxTries || 60;\n';
+  h+='  var tries = 0;\n';
+  h+='  function check(){\n';
+  h+='    var libs = getLibs();\n';
+  h+='    if ((libs.QR && libs.JB) || ++tries > maxTries) { cb(libs); return; }\n';
+  h+='    setTimeout(check, 150);\n';
+  h+='  }\n';
+  h+='  check();\n';
+  h+='}\n';
+  h+='\n';
+  h+='function renderAll(libs){\n';
+  h+='  var QR = libs.QR, JB = libs.JB;\n';
+  h+='  /* Barcode */\n';
+  h+='  if (JB) {\n';
+  h+='    document.querySelectorAll("svg[data-bc]").forEach(function(el){\n';
+  h+='      var c = el.getAttribute("data-bc"); if (!c) return;\n';
+  h+='      try { JB(el, c, {format:"CODE128", height:'+bcH+', displayValue:false, margin:1, lineColor:"#000", background:"#fff"}); }\n';
+  h+='      catch(e) { console.warn("barcode err:",e); }\n';
+  h+='    });\n';
+  h+='  }\n';
+  h+='  /* QR Code */\n';
+  h+='  var imgs = document.querySelectorAll("img[data-qr]");\n';
+  h+='  if (imgs.length === 0) { finalize(); return; }\n';
+  h+='  var pending = imgs.length;\n';
+  h+='  function one(){ if (--pending <= 0) finalize(); }\n';
+  h+='  imgs.forEach(function(im){\n';
+  h+='    var text = im.getAttribute("data-qr") || " ";\n';
+  h+='    var sz = parseInt(im.getAttribute("data-qr-size")||"150",10) || 150;\n';
+  h+='    im.addEventListener("load", one, {once:true});\n';
+  h+='    im.addEventListener("error", function(){\n';
+  h+='      /* Last resort: online QR service */\n';
+  h+='      im.src = "https://api.qrserver.com/v1/create-qr-code/?data=" + encodeURIComponent(text) + "&size=" + sz + "x" + sz + "&margin=2";\n';
+  h+='    }, {once:true});\n';
+  h+='    if (QR && QR.toDataURL) {\n';
+  h+='      QR.toDataURL(text, {width:sz, margin:1, errorCorrectionLevel:"M", color:{dark:"#000000", light:"#FFFFFF"}}, function(err, url){\n';
+  h+='        if (err || !url) { im.src = "https://api.qrserver.com/v1/create-qr-code/?data="+encodeURIComponent(text)+"&size="+sz+"x"+sz+"&margin=2"; return; }\n';
+  h+='        im.src = url;\n';
+  h+='      });\n';
+  h+='    } else {\n';
+  h+='      /* No QRCode lib — online fallback */\n';
+  h+='      im.src = "https://api.qrserver.com/v1/create-qr-code/?data="+encodeURIComponent(text)+"&size="+sz+"x"+sz+"&margin=2";\n';
+  h+='    }\n';
+  h+='  });\n';
+  h+='}\n';
+  h+='\n';
+  h+='function finalize(){\n';
+  h+='  setStatus("\u2713 พร้อมพิมพ์", true);\n';
+  h+='  if (autoPrint) setTimeout(function(){ window.print(); }, 700);\n';
+  h+='}\n';
+  h+='\n';
+  h+='window.addEventListener("load", function(){\n';
+  h+='  setStatus("รอ library...");\n';
+  h+='  waitLibs(function(libs){\n';
+  h+='    if (!libs.QR) setStatus("\u26A0 QR lib ไม่พบ — ใช้ fallback service", false);\n';
+  h+='    else if (!libs.JB) setStatus("\u26A0 Barcode lib ไม่พบ", false);\n';
+  h+='    else setStatus("กำลัง render...");\n';
+  h+='    renderAll(libs);\n';
+  h+='  });\n';
+  h+='});\n';
+  h+='})();\n';
+  h+='<\/script></body></html>';
+  return h;
+}
+
+window.bcPrint = function(){
+  var sel = _getSel();
+  if(!sel.length){ if(typeof showToast==='function')showToast('\u26A0\uFE0F เลือกสินค้าก่อนพิมพ์','');return; }
+  var cfg = (typeof getBcSettings==='function')?getBcSettings():{type:'barcode',dims:_v14_BC_DIMS.medium,fontSize:9,padding:4,fontFamily:'Arial,sans-serif',showCode:1,showName:1,showShelf:1};
+
+  var w = window.open('','_blank','width=920,height=720,scrollbars=yes,resizable=yes');
+  if(!w){ if(typeof showToast==='function')showToast('\u274C Popup ถูกบล็อก','error');return; }
+
+  /* พยายาม embed QR lib text ถ้ามี (สำหรับกรณี popup offline) */
+  var libText = QR_LIB_TEXT || localStorage.getItem(QR_KEY) || '';
+
+  if (libText && libText.length > 5000) {
+    /* มี library พร้อมแล้ว → เขียนเลย */
+    w.document.open(); w.document.write(_buildPrintHTML_v15(sel, cfg, true, libText)); w.document.close();
+  } else {
+    /* ยังไม่มี → แสดง loading แล้ว prefetch */
+    w.document.open();
+    w.document.write('<html><body style="font-family:system-ui;padding:40px;text-align:center"><h3>\uD83D\uDD04 กำลังเตรียมไฟล์พิมพ์...</h3><p>กำลังโหลด QR library</p></body></html>');
+    w.document.close();
+    _startPrefetch().then(function(txt){
+      var finalLib = txt || QR_LIB_TEXT || localStorage.getItem(QR_KEY) || '';
+      try {
+        w.document.open(); w.document.write(_buildPrintHTML_v15(sel, cfg, true, finalLib)); w.document.close();
+      } catch(e){ console.error('Popup write failed:', e); }
+    });
+  }
+  if(window.logAudit) logAudit('PRINT','Barcode','','',' Print '+sel.length+' labels');
+};
+
+window.bcDownload = function(){
+  var sel = _getSel();
+  if(!sel.length){ if(typeof showToast==='function')showToast('\u26A0\uFE0F เลือกสินค้าก่อนดาวน์โหลด','');return; }
+  var cfg = (typeof getBcSettings==='function')?getBcSettings():{type:'barcode',dims:_v14_BC_DIMS.medium,fontSize:9,padding:4,fontFamily:'Arial,sans-serif'};
+
+  /* Download — ต้อง embed library ให้สมบูรณ์ (ไม่มี opener) */
+  function _doDownload(libText) {
+    var blob = new Blob([_buildPrintHTML_v15(sel, cfg, false, libText)],{type:'text/html;charset=utf-8'});
+    var a = Object.assign(document.createElement('a'),{href:URL.createObjectURL(blob),download:'amigo-labels-'+new Date().toISOString().slice(0,10)+'.html'});
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){a.remove();URL.revokeObjectURL(a.href);},1000);
+    if(typeof showToast==='function') showToast('\u2705 ดาวน์โหลด '+sel.length+' ป้าย'+(libText?' (\u0E2D\u0E2D\u0E1F\u0E44\u0E25\u0E19\u0E4C\u0E44\u0E14\u0E49)':''),'success');
+  }
+
+  var lib = QR_LIB_TEXT || localStorage.getItem(QR_KEY) || '';
+  if (lib && lib.length > 5000) {
+    _doDownload(lib);
+  } else {
+    if(typeof showToast==='function') showToast('\uD83D\uDD04 \u0E01\u0E33\u0E25\u0E31\u0E07\u0E40\u0E15\u0E23\u0E35\u0E22\u0E21\u0E44\u0E1F\u0E25\u0E4C...','');
+    _startPrefetch().then(function(txt){ _doDownload(txt || ''); });
+  }
+};
+
+/* Kick-start: cache library อย่าง aggressive */
+_bootQR().then(function(ok){
+  if (ok) {
+    console.log('\u2713 v15 QR ready');
+    _startPrefetch();
+    var area = document.getElementById('bcPreviewArea');
+    if (area && area.querySelector('img[data-qr]')) {
+      setTimeout(function(){ if(typeof renderBarcodePreview==='function') renderBarcodePreview(); }, 200);
+    }
+  } else {
+    console.warn('\u2717 v15 QR lib unavailable \u2014 will use fallback image service');
+  }
+});
+
+console.log('\u2705 v15 patch loaded — QR popup via opener fallback');
+
+})();
+</script>
+
+<!-- ╔══════════════════════════════════════════════════════════════════╗
+     ║  AMIGO-MRP v16 PATCH — Master Data Export/Import Fix            ║
+     ║  1. Export: itemGroup = i.itemGroup || i.materialGroup          ║
+     ║  2. Import: รองรับทั้ง itemGroup & materialGroup ชื่อเดิม      ║
+     ║  3. Data migration: materialGroup → itemGroup ใน DB            ║
+     ║  4. Clean purchGroup '0' → ''                                   ║
+     ╚══════════════════════════════════════════════════════════════════╝ -->
+<script id="amigo_v16_masterfix">
+(function(){
+'use strict';
+
+/* ── ฟังก์ชันช่วย CSV ── */
+function _v16csvRow(arr){
+  return arr.map(function(v){
+    var s = String(v==null?'':v);
+    return (s.indexOf(',')!==-1||s.indexOf('"')!==-1||s.indexOf('\n')!==-1||s.indexOf('\r')!==-1)
+      ? '"'+s.replace(/"/g,'""')+'"' : s;
+  }).join(',');
+}
+function _v16download(filename, rows){
+  var content = '\uFEFF' + rows.map(function(r){
+    return typeof r==='string' ? r : _v16csvRow(r);
+  }).join('\r\n');
+  var a = Object.assign(document.createElement('a'),{
+    href: URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'})),
+    download: filename
+  });
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){a.remove(); URL.revokeObjectURL(a.href);}, 500);
+}
+function _v16parseCSV(text){
+  text = text.replace(/^\uFEFF/,'');
+  return text.split(/\r?\n/).filter(function(l){return l.trim()!=='';}).map(function(line){
+    var out=[],cur='',q=false;
+    for(var i=0;i<line.length;i++){
+      var c=line[i];
+      if(c==='"'){ if(q&&line[i+1]==='"'){cur+='"';i++;} else q=!q; }
+      else if(c===','&&!q){ out.push(cur); cur=''; }
+      else cur+=c;
+    }
+    out.push(cur); return out;
+  });
+}
+function _norm(s){return String(s||'').trim().toLowerCase().replace(/[\s_\-\[\]\/()]+/g,'');}
+function _buildHMap(headerRow, aliases){
+  var map={};
+  headerRow.forEach(function(h,i){
+    var key=_norm(h); if(!key)return;
+    map[key]=i;
+    Object.keys(aliases||{}).forEach(function(field){
+      if((aliases[field]||[]).some(function(a){return _norm(a)===key;})) map[field]=i;
+    });
+  });
+  return map;
+}
+function _col(row,hmap,field){
+  var ix=hmap[_norm(field)];
+  if(ix===undefined) ix=hmap[field];
+  if(ix===undefined||ix<0||ix>=row.length) return '';
+  return String(row[ix]==null?'':row[ix]).trim();
+}
+
+/* ── Master Data ALIASES — รองรับชื่อทุกเวอร์ชัน ── */
+var MA = {
+  code:         ['code','รหัส','รหัสสินค้า','รหัสสินค้า[ห้ามแก้]','itemcode','partno'],
+  name:         ['name','ชื่อ','ชื่อสินค้า','description','itemname'],
+  unit:         ['unit','หน่วย','uom'],
+  vendorCode:   ['vendorcode','vendorid','รหัสvendor'],
+  vendorName:   ['vendorname','vendor','ผู้ขาย','supplier','vendorsupplier'],
+  warehouse:    ['warehouse','คลัง','คลังสินค้า'],
+  // KEY FIX: itemGroup รองรับทั้ง itemGroup และ materialGroup (เพราะข้อมูลเก่าเก็บไว้ใน materialGroup)
+  itemGroup:    ['itemgroup','กลุ่มสินค้า','กลุ่ม','group','materialgroup','กลุ่มวัสดุ','itemcategory','category'],
+  materialGroup:['materialgroup','กลุ่มวัสดุ','matgroup'],
+  abc:          ['abc','class','คลาส','abcclass'],
+  price:        ['price','ราคา','ราคาหน่วย','ราคา_หน่วย','unitprice','cost'],
+  oh:           ['oh','สต๊อก','สต๊อกคงเหลือ','onhand','stock','qty','quantity','สต๊อกคงเหลือ_oh','สต๊อกคงเหลือoh'],
+  avg:          ['avg','avgเดือน','avg_เดือน','average','monthlyavg'],
+  leadTime:     ['leadtime','leadtime_วัน','lt','dayslead'],
+  moq:          ['moq','minorderqty','ordermin'],
+  safetyStock:  ['safetystock','safety_stock','ss','safetyqty'],
+  reorderQty:   ['reorderqty','reorder_qty','rop','reorderpoint'],
+  purchGroup:   ['purchgroup','กลุ่มจัดซื้อ','purchasinggroup','purchgroup'],
+  currency:     ['currency','สกุลเงิน','ccy'],
+  procMethod:   ['procmethod','วิธีจัดซื้อ','method','procurementmethod'],
+  procType:     ['proctype','ประเภท','type','procurementtype'],
+  minQty:       ['minqty','min','min_qty','minimum'],
+  maxQty:       ['maxqty','max','max_qty','maximum'],
+  note:         ['note','หมายเหตุ','remark','comment','notes']
+};
+
+/* ═══════════════════════════════════════════════════════════════
+   EXPORT Master Data (แก้ไขให้ itemGroup = i.itemGroup || i.materialGroup)
+   ═══════════════════════════════════════════════════════════════ */
+window.exportCSV_master = function(){
+  var today = new Date().toISOString().slice(0,10);
+
+  var HEADERS = [
+    'code','name','unit','vendorCode','vendorName','warehouse',
+    'itemGroup','abc','price','oh','avg','leadTime',
+    'moq','safetyStock','reorderQty','purchGroup','currency',
+    'procMethod','procType','minQty','maxQty','note'
+  ];
+  // หมายเหตุ: ตัด materialGroup ออก → merge เข้า itemGroup เพื่อ roundtrip ถูกต้อง
+
+  var rows = [HEADERS];
+  (window.DB||[]).forEach(function(i){
+    // KEY FIX: itemGroup = i.itemGroup || i.materialGroup
+    var grp = (i.itemGroup||'').trim() || (i.materialGroup||'').trim();
+    // clean purchGroup: '0' or 0 → ''
+    var pg = (i.purchGroup===0||i.purchGroup==='0'||!i.purchGroup) ? '' : String(i.purchGroup).trim();
+    rows.push([
+      i.code,
+      i.name||'',
+      i.unit||'',
+      i.vendorCode||'',
+      i.vendorName||'',
+      i.warehouse||'',
+      grp,                        // itemGroup (merged)
+      i.abc||'C',
+      i.price||0,
+      i.oh||0,
+      i.avg||0,
+      i.leadTime||0,
+      i.moq||0,
+      i.safetyStock||0,
+      i.reorderQty||0,
+      pg,                         // purchGroup (cleaned)
+      i.currency||'THB',
+      i.procMethod||'ROP',
+      i.procType||'Buy',
+      i.minQty||'',
+      i.maxQty||'',
+      i.note||''
+    ]);
+  });
+
+  _v16download('Master_Data_'+today+'.csv', rows);
+  if(typeof showToast==='function') showToast('\u2B07\uFE0F Export Master Data ('+(rows.length-1)+' รายการ) เรียบร้อย','success');
+};
+
+/* ═══════════════════════════════════════════════════════════════
+   IMPORT Master Data — header-based + alias mapping
+   ═══════════════════════════════════════════════════════════════ */
+window.importCSV_master = function(){
+  var input = Object.assign(document.createElement('input'),{type:'file',accept:'.csv,text/csv'});
+  input.onchange = async function(){
+    if(!input.files[0]) return;
+    try{
+      var text = await input.files[0].text();
+      var rows = _v16parseCSV(text);
+      if(rows.length < 2){ showToast('\u274C ไฟล์ว่างหรือไม่มีข้อมูล','error'); return; }
+      var header = rows[0], data = rows.slice(1);
+      var hm = _buildHMap(header, MA);
+
+      var codeKey = hm[_norm('code')];
+      if(codeKey===undefined){ showToast('\u274C ไม่พบคอลัมน์ code ในไฟล์','error'); return; }
+
+      var updated=0, added=0, skipped=0;
+
+      data.forEach(function(r){
+        var code = _col(r,hm,'code'); if(!code){ skipped++; return; }
+        var item = (window.DB||[]).find(function(d){return d.code===code;});
+        var isNew = !item;
+        if(isNew){
+          item={code:code, monthly:Array(12).fill(0), vol:0};
+          (window.DB||[]).push(item);
+        }
+
+        function str(f){ var v=_col(r,hm,f); if(v!=='') item[f]=v; }
+        function num(f,p){ var v=_col(r,hm,f); if(v!==''){ var n=(p||parseFloat)(v); if(!isNaN(n)) item[f]=n; } }
+
+        str('name'); str('unit'); str('vendorCode'); str('vendorName');
+        str('warehouse'); str('currency'); str('note');
+        str('purchGroup');
+
+        // itemGroup: อ่านจาก itemGroup ก่อน, fallback materialGroup
+        var ig = _col(r,hm,'itemGroup');
+        if(!ig) ig = _col(r,hm,'materialGroup');
+        if(ig){ item.itemGroup = ig; item.materialGroup = ig; } // sync ทั้งคู่
+
+        // abc
+        var abc = _col(r,hm,'abc').toUpperCase();
+        if(['A','B','C','D'].indexOf(abc)>=0) item.abc = abc;
+
+        // numeric
+        num('price',parseFloat); num('oh',parseInt);
+        num('avg',parseFloat); num('leadTime',parseFloat);
+        num('moq',parseInt); num('safetyStock',parseInt); num('reorderQty',parseInt);
+        num('minQty',parseInt); num('maxQty',parseInt);
+
+        // procMethod / procType
+        var pm = _col(r,hm,'procMethod');
+        if(['ROP','MinMax','MRP'].indexOf(pm)>=0) item.procMethod = pm;
+        var pt = _col(r,hm,'procType');
+        if(['Buy','Make'].indexOf(pt)>=0) item.procType = pt;
+
+        // clean purchGroup '0' → ''
+        if(item.purchGroup==='0'||item.purchGroup===0) item.purchGroup='';
+
+        // recalc vol
+        item.vol = Math.round((item.oh||0)*(item.price||0));
+        item.editOH = item.oh||0;
+
+        if(isNew) added++; else updated++;
+      });
+
+      // Apply item groups to DB
+      if(typeof applyItemGroupsToDB==='function') try{applyItemGroupsToDB();}catch(e){}
+      if(typeof persistAll==='function') await persistAll();
+      else if(typeof autoSave==='function') autoSave();
+      if(window.reRenderAll) reRenderAll();
+      if(typeof filterMaster==='function') filterMaster();
+      if(typeof populateBarcodeGroupSelect==='function') populateBarcodeGroupSelect();
+
+      var msg = '\u2705 Import Master: เพิ่ม '+added+' / อัปเดต '+updated+' / ข้าม '+skipped+' รายการ';
+      showToast(msg,'success');
+      var box=document.getElementById('importResultBox'), log=document.getElementById('importResultLog');
+      if(box&&log){ log.innerHTML=msg; box.style.display='block'; }
+
+    } catch(err){
+      showToast('\u274C Import Error: '+err.message,'error');
+      console.error('importCSV_master error:', err);
+    }
+  };
+  input.click();
+};
+
+/* ── Wire ปุ่ม Export/Import Master Data ── */
+window.exportMasterCSV = function(){ window.exportCSV_master(); };
+window.importMasterCSV = function(){ window.importCSV_master(); };
+
+/* Override exportCSV('master') และ importCSV('master') */
+var _origExportCSV = window.exportCSV;
+window.exportCSV = function(type){
+  if(type==='master'){ window.exportCSV_master(); return; }
+  if(typeof _origExportCSV==='function') _origExportCSV(type);
+};
+var _origImportCSV = window.importCSV;
+window.importCSV = function(type){
+  if(type==='master'){ window.importCSV_master(); return; }
+  if(typeof _origImportCSV==='function') _origImportCSV(type);
+};
+
+/* ═══════════════════════════════════════════════════════════════
+   DATA MIGRATION — materialGroup → itemGroup ใน DB ทันที
+   รันเมื่อ page load เพื่อแก้ข้อมูลที่ import ผิดไว้ก่อนหน้า
+   ═══════════════════════════════════════════════════════════════ */
+function _migrateItemGroups(){
+  if(!window.DB || !window.DB.length) return 0;
+  var fixed=0;
+  window.DB.forEach(function(i){
+    // ถ้า itemGroup ว่าง แต่ materialGroup มีข้อมูล → ย้าย
+    var ig=(i.itemGroup||'').trim();
+    var mg=(i.materialGroup||'').trim();
+    if(!ig && mg){
+      i.itemGroup = mg;
+      fixed++;
+    }
+    // clean purchGroup '0'
+    if(i.purchGroup==='0'||i.purchGroup===0) i.purchGroup='';
+  });
+  return fixed;
+}
+
+/* รัน migration ทันทีเมื่อ DB พร้อม */
+(function tryMigrate(attempt){
+  var db = window.DB;
+  if(db && db.length){
+    var n = _migrateItemGroups();
+    if(n>0){
+      console.log('\u2705 v16 Migration: materialGroup → itemGroup แก้ไข '+n+' รายการ');
+      // บันทึกและ re-render
+      setTimeout(function(){
+        if(typeof applyItemGroupsToDB==='function') try{applyItemGroupsToDB();}catch(e){}
+        if(typeof populateBarcodeGroupSelect==='function') populateBarcodeGroupSelect();
+        if(typeof filterMaster==='function') try{filterMaster();}catch(e){}
+      }, 200);
+      // Auto-save
+      setTimeout(function(){
+        if(typeof autoSave==='function') try{autoSave();}catch(e){}
+        else if(typeof persistAll==='function') try{persistAll();}catch(e){}
+      }, 1000);
+    }
+  } else if(attempt < 30){
+    setTimeout(function(){tryMigrate(attempt+1);}, 500);
+  }
+})(0);
+
+/* ── UI Button: แสดงปุ่ม "แก้ไขข้อมูล (Migrate)" ในหน้า Master ── */
+setTimeout(function(){
+  var hdr = document.querySelector('#sec-master .table-header');
+  if(!hdr || document.getElementById('migrateBtn16')) return;
+  var btn = document.createElement('button');
+  btn.id='migrateBtn16';
+  btn.className='btn btn-secondary btn-sm';
+  btn.title='ย้ายข้อมูล materialGroup → itemGroup สำหรับข้อมูลเก่า';
+  btn.innerHTML='\uD83D\uDD27 Migrate itemGroup';
+  btn.onclick=function(){
+    var n=_migrateItemGroups();
+    if(n>0){
+      if(typeof autoSave==='function') autoSave();
+      if(typeof applyItemGroupsToDB==='function') applyItemGroupsToDB();
+      if(typeof filterMaster==='function') filterMaster();
+      if(typeof populateBarcodeGroupSelect==='function') populateBarcodeGroupSelect();
+      showToast('\u2705 แก้ไขข้อมูล '+n+' รายการ (materialGroup → itemGroup)','success');
+    } else {
+      showToast('\u2705 ข้อมูลถูกต้องแล้ว ไม่มีรายการที่ต้องแก้ไข','');
+    }
+  };
+  hdr.appendChild(btn);
+},1500);
+
+console.log('\u2705 v16 Master Data Fix loaded \u2014 Export\u2713 Import\u2713 Migration\u2713');
+})();
 </script>
 </body>
 </html>
